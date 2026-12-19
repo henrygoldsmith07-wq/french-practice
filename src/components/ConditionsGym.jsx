@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LISTENING_TRACKS } from '../lib/listening';
 import { speakSegment, stopSpeaking, ttsSupported } from '../lib/tts';
 import {
@@ -23,6 +23,7 @@ export default function ConditionsGym({ ttsRate = 1, onBack }) {
   const [playing, setPlaying] = useState(false);
   const [playedOnce, setPlayedOnce] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const transcriptId = useId();
   const [progression, setProgression] = useState(() => {
     try { return getListeningProgression(); } catch { return { currentStage: 1 }; }
   });
@@ -210,12 +211,17 @@ export default function ConditionsGym({ ttsRate = 1, onBack }) {
             <div className="bg-surface border border-line rounded-2xl p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink2">Transcript</h3>
-                <button onClick={() => setShowTranscript((v) => !v)} className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8">
+                <button
+                  onClick={() => setShowTranscript((v) => !v)}
+                  aria-expanded={showTranscript}
+                  aria-controls={transcriptId}
+                  className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11"
+                >
                   {showTranscript ? 'Hide' : 'Show'}
                 </button>
               </div>
               {showTranscript ? (
-                <ol className="space-y-1.5">
+                <ol id={transcriptId} className="space-y-1.5">
                   {lines.map((line, i) => (
                     <li key={i} className="text-sm text-ink" lang="fr">
                       {line.speaker && <span className="font-semibold text-ink3 mr-1.5">{line.speaker} —</span>}
@@ -224,7 +230,7 @@ export default function ConditionsGym({ ttsRate = 1, onBack }) {
                   ))}
                 </ol>
               ) : (
-                <p className="text-xs text-ink3">Hidden — listen again, or reveal to check.</p>
+                <p id={transcriptId} className="text-xs text-ink3">Hidden — listen again, or reveal to check.</p>
               )}
             </div>
             <div className="grid grid-cols-2 gap-2">

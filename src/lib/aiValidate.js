@@ -119,6 +119,10 @@ export function validateWritingFeedback(json) {
   for (const [k, v] of Object.entries(scores)) {
     coerced[k] = finite01to100(v) ? Math.round(Number(v)) : fallback;
   }
+  // The writing studio scores a submission from `scores.overall` alone. A
+  // model can return valid sub-scores and omit `overall` entirely; without
+  // this the payload passes validation and is then reported as unscored.
+  if (!finite01to100(coerced.overall)) coerced.overall = fallback;
   return { ok: true, scores: coerced };
 }
 

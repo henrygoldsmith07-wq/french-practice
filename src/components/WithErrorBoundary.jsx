@@ -20,12 +20,15 @@ export default class ErrorBoundary extends Component {
     // Log error for debugging (in production, send to monitoring service)
     console.error('ErrorBoundary caught an error:', error, errorInfo);
     
-    // Store error info for dev mode display
+    // Store error info for dev mode display. `message` and `stack` are
+    // non-enumerable on an Error, so spreading it dropped both and the panel
+    // rendered "Error: Unknown error" instead of the actual cause.
     this.setState({
       errorInfo,
       error: {
-        ...error,
-        componentStack: errorInfo.componentStack,
+        message: error?.message || String(error),
+        stack: error?.stack || null,
+        componentStack: errorInfo?.componentStack || null,
       },
     });
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { LISTENING_KINDS, allListeningTracks, getTrack } from '../lib/listening';
 import { recordSkillScore, recordListeningGap } from '../lib/storage';
 import { newEncounterId } from '../lib/evidenceIdentity';
@@ -216,14 +216,41 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
   const [listened, setListened] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const [showTranslations, setShowTranslations] = useState(false);
+  const transcriptId = useId();
   const [quiz, setQuiz] = useState(null); // { index, correct, picked, done }
   // Only provenance-validated pack tracks carry sourceType=recording. A bare
   // audioSrc is never enough to claim native-recording evidence.
   const [audioFailed, setAudioFailed] = useState(false);
   const [plays, setPlays] = useState(0);
   const audioRef = useRef(null);
+  const questionRef = useRef(null);
+  const nextRef = useRef(null);
+  const scoreRef = useRef(null);
+  const focusTransitionRef = useRef({ active: false, index: 0, picked: null, done: false });
   const verifiedRecording = track.sourceType === 'recording' && Boolean(track.audioSrc);
   const hasRealAudio = verifiedRecording && !audioFailed;
+
+  // Keep keyboard focus with the learner through each quiz transition. Start
+  // unmounts its own button, answering locks the focused option and mounts
+  // Next, and advancing or finishing replaces the question. Comparing the
+  // last transition makes StrictMode replay a no-op and unrelated player
+  // state changes never steal focus.
+  useEffect(() => {
+    const current = {
+      active: !!quiz,
+      index: quiz?.index ?? 0,
+      picked: quiz?.picked ?? null,
+      done: !!quiz?.done,
+    };
+    const previous = focusTransitionRef.current;
+    if (previous.active === current.active && previous.index === current.index
+      && previous.picked === current.picked && previous.done === current.done) return;
+    focusTransitionRef.current = current;
+    if (current.done && !previous.done) scoreRef.current?.focus();
+    else if (current.active && current.picked != null && previous.picked == null) nextRef.current?.focus();
+    else if (current.active && current.picked == null && !current.done
+      && (!previous.active || previous.picked != null || previous.done)) questionRef.current?.focus();
+  }, [quiz]);
 
   useEffect(() => () => { stopSpeaking(); audioRef.current?.pause(); }, []);
 
@@ -339,6 +366,14 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
     }
   };
 
+  const currentQuestion = quiz && !quiz.done ? quiz.questions[quiz.index] : null;
+  // One copy source for the visible verdict and the screen-reader announcement.
+  const verdict = currentQuestion && quiz.picked != null
+    ? quiz.picked === currentQuestion.answer
+      ? 'Correct.'
+      : `Not quite. The correct answer is «${currentQuestion.options[currentQuestion.answer]}».`
+    : '';
+
   return (
     <div className="space-y-4">
       {/* hidden native audio element for real recordings */}
@@ -406,14 +441,18 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
           <div className="flex gap-3">
             <button
               onClick={() => setShowTranscript((v) => !v)}
-              className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8"
+              aria-expanded={showTranscript}
+              aria-controls={transcriptId}
+              className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11"
             >
               {showTranscript ? 'Hide' : 'Show'}
             </button>
             {showTranscript && (
               <button
                 onClick={() => setShowTranslations((v) => !v)}
-                className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8"
+                aria-expanded={showTranslations}
+                aria-controls={transcriptId}
+                className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11"
               >
                 {showTranslations ? 'Hide English' : 'Translate'}
               </button>
@@ -421,7 +460,7 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
           </div>
         </div>
         {showTranscript ? (
-          <ol className="space-y-2.5">
+          <ol id={transcriptId} className="space-y-2.5">
             {track.lines.map((line, i) => (
               <li key={i} className={`text-sm leading-relaxed ${currentLine === i ? 'bg-surface2 -mx-2 px-2 py-1 rounded-lg' : ''}`}>
                 <p className="text-ink" lang="fr">
@@ -433,7 +472,7 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
             ))}
           </ol>
         ) : (
-          <p className="text-xs text-ink3">
+          <p id={transcriptId} className="text-xs text-ink3">
             Hidden while you listen. {listened ? 'You’ve listened — open it whenever you like.' : ''}
           </p>
         )}
@@ -442,6 +481,7 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
       {/* comprehension quiz */}
       <div className="bg-surface border border-line rounded-2xl p-5 space-y-3">
         <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink2">Comprehension check</h3>
+        <p className="sr-only" role="status" aria-live="polite">{verdict}</p>
         {!quiz ? (
           <button
             onClick={() => setQuiz(freshQuiz())}
@@ -452,7 +492,7 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
           </button>
         ) : quiz.done ? (
           <div className="text-center space-y-2 fade-in">
-            <p className="text-2xl font-bold text-ink tabular-nums">{quiz.correct}/{quiz.questions.length}</p>
+            <p ref={scoreRef} tabIndex={-1} className="text-2xl font-bold text-ink tabular-nums">{quiz.correct}/{quiz.questions.length}</p>
             <p className="text-xs text-ink2">
               {quiz.correct === quiz.questions.length ? 'Perfect comprehension.' : 'Replay the track and listen for the details you missed.'}
               {' '}+{quiz.gained} XP
@@ -468,7 +508,7 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
         ) : (
           <div className="space-y-2">
             <p className="text-[11px] text-ink3 tabular-nums">Question {quiz.index + 1}/{quiz.questions.length}</p>
-            <p className="text-sm text-ink">{quiz.questions[quiz.index].q}</p>
+            <p ref={questionRef} tabIndex={-1} className="text-sm text-ink">{quiz.questions[quiz.index].q}</p>
             {quiz.questions[quiz.index].options.map((opt, i) => {
               const isAnswer = i === quiz.questions[quiz.index].answer;
               let cls = 'border-line bg-surface text-ink2 hover:border-ink3';
@@ -489,8 +529,9 @@ export function TrackPlayer({ track, baseRate, level = 'B1', onXp, onActivity, o
                 </button>
               );
             })}
+            {quiz.picked != null && <p className="text-sm font-medium text-ink fade-in">{verdict}</p>}
             {quiz.picked != null && (
-              <button onClick={nextQuestion} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+              <button ref={nextRef} onClick={nextQuestion} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
                 {quiz.index + 1 < quiz.questions.length ? 'Next question' : 'See my score'}
               </button>
             )}

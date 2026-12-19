@@ -158,6 +158,9 @@ examiner-benchmark validation track.
 - **Local-first by default.** No account is required. Practice state, SRS,
   learner models and settings remain in browser storage unless the learner
   explicitly exports or syncs them.
+- **AI provider:** NVIDIA NIM's OpenAI-compatible API at
+  `https://integrate.api.nvidia.com/v1` (see `src/lib/groq.js`). The `groq`-named
+  key and relay settings below are retained names for backward compatibility.
 - **Bring your own key.** The provider key lives in `localStorage`
   (`fp.groqKey`) via the settings store; it is never exported, and a build-time
   guard (`npm run check:secrets`) fails the build if a provider secret is ever

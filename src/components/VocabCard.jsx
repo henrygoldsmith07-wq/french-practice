@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { reviewActionFor, REVIEW_KEY_HINT, KEY_BY_RATING } from '../lib/reviewKeys';
 // The AI layer (groq.js) and the vocab library are lazy chunks — import them
 // dynamically so components reachable from the entry chunk don't drag them in.
 const groqPromise = import('../lib/groq');
@@ -34,6 +35,9 @@ function ChipRow({ label, items }) {
 export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onToggleSave, apiKey, mockMode }) {
   const [flipped, setFlipped] = useState(false);
   const [challenge, setChallenge] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
+  const audioRef = useRef(null);
+  const sentenceRef = useRef(null);
 
   // Reset transient state when the entry changes.
   const [lastId, setLastId] = useState(entry.id);
@@ -61,14 +65,53 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
     }
   };
 
+  // After an unsuccessful check, "Try again" returns to editing without
+  // wiping the learner's sentence, and moves focus to the field so the next
+  // action is exactly where the keyboard and screen-reader user lands.
+  const retrySentence = () => {
+    setChallenge((c) => ({ ...c, result: null }));
+    sentenceRef.current?.focus();
+  };
+
+  // Keyboard control is scoped to this focused surface (WCAG 2.1.4): digits
+  // and R work from any control inside it, while Space/Enter are left to a
+  // focused button so they never shadow Save, Listen or the challenge.
+  const handleKeys = (e) => {
+    const action = reviewActionFor(e, {
+      revealed: flipped,
+      disabled,
+      surfaceFocused: e.target === e.currentTarget,
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action.type === 'reveal') {
+      setFlipped(true);
+      setAnnouncement('Answer revealed. Rate your recall with 1 to 4.');
+    } else if (action.type === 'rate') {
+      onRate(action.rating);
+      setAnnouncement(`Rated ${action.rating}.`);
+    } else if (action.type === 'replay') {
+      audioRef.current?.querySelector('button')?.click();
+      setAnnouncement('Replaying the audio.');
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      role="group"
+      tabIndex={0}
+      aria-label={`Flashcard review. ${REVIEW_KEY_HINT}`}
+      onKeyDown={handleKeys}
+    >
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
       {/* 3D flip card */}
       <div className="flip-scene">
         <button
           className={`flip-card w-full h-72 text-left ${flipped ? 'flipped' : ''}`}
           onClick={() => setFlipped((f) => !f)}
           aria-label={flipped ? 'Flip the card (front)' : 'Flip the card (back)'}
+          aria-keyshortcuts="Space Enter"
         >
           <div className="flip-face bg-gradient-to-br from-surface2 to-surface border border-line rounded-3xl grid place-items-center p-6 shadow-xl" aria-hidden={flipped}>
             {cardDue && (
@@ -84,7 +127,7 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
                 <div className="text-6xl mb-3" role="img" aria-hidden="true">{entry.emoji}</div>
               )}
               <p className="text-3xl font-bold text-ink" lang={contentLang()}>{entry.fr}</p>
-              <p className="text-xs text-ink3 mt-3">Tap to reveal</p>
+              <p className="text-xs text-ink3 mt-3">Tap to reveal · Space</p>
             </div>
           </div>
           <div className="flip-face flip-face-back bg-gradient-to-br from-surface2 to-surface border border-line rounded-3xl p-5 flex flex-col justify-center gap-2.5 shadow-xl overflow-y-auto" aria-hidden={!flipped}>
@@ -100,7 +143,7 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
       </div>
 
       {/* audio + save */}
-      <div className="flex items-center justify-center gap-2">
+      <div ref={audioRef} className="flex items-center justify-center gap-2" title="Press R to replay the word audio">
         <SpeakButton text={entry.fr} label="Word" />
         {entry.example && <SpeakButton text={entry.example} label="Sentence" />}
         {entry.example && <SpeakButton text={entry.example} slow />}
@@ -119,11 +162,22 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
       {/* SRS ratings (revealed side only) */}
       {flipped && (
         <div className="grid grid-cols-4 gap-2 fade-in" role="group" aria-label="How well did you recall it?" aria-disabled={disabled}>
-          {RATINGS.map(([key, label, cls]) => (
-            <button key={key} onClick={() => onRate(key)} disabled={disabled} className={`min-h-11 rounded-xl border text-xs font-bold ${cls} active:scale-95 transition disabled:opacity-50`}>
-              {label}
-            </button>
-          ))}
+          {RATINGS.map(([key, label, cls]) => {
+            const digit = KEY_BY_RATING[key];
+            return (
+              <button
+                key={key}
+                onClick={() => onRate(key)}
+                disabled={disabled}
+                aria-keyshortcuts={digit}
+                title={`Press ${digit} to rate ${label.toLowerCase()}`}
+                data-key={digit}
+                className={`rating-key min-h-11 rounded-xl border text-xs font-bold ${cls} active:scale-95 transition disabled:opacity-50`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -140,6 +194,7 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
         ) : (
           <div className="space-y-2 fade-in">
             <textarea
+              ref={sentenceRef}
               value={challenge.sentence}
               onChange={(e) => setChallenge((c) => ({ ...c, sentence: e.target.value, result: null }))}
               rows={2}
@@ -151,12 +206,22 @@ export default function VocabCard({ entry, cardDue, saved, disabled, onRate, onT
             {challenge.checking ? (
               <Spinner label="Checking…" />
             ) : challenge.result ? (
-              <div className="fade-in rounded-xl px-3 py-2.5 text-sm border bg-surface2 border-line text-ink">
-                <span className="inline-flex items-baseline gap-1.5">
-                  {challenge.result.correct ? <Check size={13} className="self-center" /> : <X size={13} className="self-center" />}
-                  <span>{challenge.result.feedback}</span>
-                </span>
-              </div>
+              <>
+                <div className="fade-in rounded-xl px-3 py-2.5 text-sm border bg-surface2 border-line text-ink">
+                  <span className="inline-flex items-baseline gap-1.5">
+                    {challenge.result.correct ? <Check size={13} className="self-center" /> : <X size={13} className="self-center" />}
+                    <span>{challenge.result.feedback}</span>
+                  </span>
+                </div>
+                {!challenge.result.correct && (
+                  <button
+                    onClick={retrySentence}
+                    className="w-full min-h-11 rounded-xl bg-surface2 text-ink text-sm font-semibold hover:bg-line"
+                  >
+                    Try again
+                  </button>
+                )}
+              </>
             ) : (
               <button
                 onClick={submitSentence}

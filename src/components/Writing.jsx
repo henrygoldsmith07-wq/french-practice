@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { langName, activeLanguage } from '../lib/i18n';
 import { hasCapabilityNow } from '../lib/capabilities';
 import { randomPoolSentence, toWords, diffWords, displayHits } from '../lib/sentences';
@@ -91,26 +91,124 @@ export default function Writing({ apiKey, mockMode, level, onXp, onActivity }) {
 }
 
 function ErrorNotebookCard(){
-  const [tick, setTick]=useState(0);
+  const [tick, setTick] = useState(0);
+  const [typed, setTyped] = useState({});
+  const [feedback, setFeedback] = useState({});
+  const feedbackId = useId();
   const items = getErrorNotebook().slice(0,5);
-  const [typed, setTyped]=useState({});
+
+  const showSaveError = (id) => {
+    setFeedback((current) => ({
+      ...current,
+      [id]: { kind: 'error', text: 'Could not save this check. Your draft is kept. Please try again.' },
+    }));
+  };
+
+  const check = (entry) => {
+    const draft = String(typed[entry.id] || '').trim();
+    if (!draft) return;
+    let outcome;
+    try {
+      outcome = markCorrectedByLearner(entry.id, draft);
+      if (outcome) {
+        // The storage facade can report quota loss without throwing, so reread
+        // the saved row before presenting the outcome as successful.
+        const saved = getErrorNotebook().find((item) => item.id === entry.id);
+        const persisted = outcome === 'retired'
+          ? saved?.correctedByLearner === true
+          : saved?.rehearsedAt != null;
+        if (!persisted) {
+          showSaveError(entry.id);
+          return;
+        }
+      }
+    } catch {
+      showSaveError(entry.id);
+      return;
+    }
+    if (!outcome) {
+      setFeedback((current) => ({
+        ...current,
+        [entry.id]: { kind: 'wrong', text: 'Not quite. Compare your answer with the corrected sentence and try again. Your draft is kept.' },
+      }));
+      return;
+    }
+    setFeedback((current) => ({
+      ...current,
+      [entry.id]: {
+        kind: outcome,
+        text: outcome === 'retired'
+          ? 'Corrected by you. This delayed check is complete.'
+          : 'Rehearsed. This was exposure, not proof. This correction returns tomorrow for the delayed check.',
+      },
+    }));
+    setTick((t) => t + 1);
+  };
+
   if(!items.length) return <p className="text-[11px] text-ink3">Error notebook empty — corrections with explanations appear here.</p>;
   return (
-    <div className="space-y-2">
+    <section className="space-y-2" aria-label="Error notebook">
       <p className="text-[11px] font-bold uppercase tracking-wider text-ink3">Error notebook — retype to clear</p>
-      {items.map(e=> (
-        <div key={e.id} className="bg-surface border border-line rounded-xl p-3 space-y-1">
-          <p className="text-xs text-ink2">“{e.original}” → <span className="font-semibold text-ink">{e.corrected}</span></p>
-          <p className="text-[11px] text-ink3">{e.why || explainCorrection(e.original, e.corrected)}</p>
-          <div className="flex gap-2">
-            <input value={typed[e.id]||''} onChange={ev=> setTyped(s=> ({...s, [e.id]: ev.target.value}))} placeholder="Retype the correction…" lang={activeLanguage().id} className="flex-1 bg-surface2 border border-line rounded-lg px-2 py-1.5 text-xs" />
-            <button onClick={()=> { if(markCorrectedByLearner(e.id, typed[e.id])) setTick(t=>t+1); }} className="btn btn-secondary min-h-8 px-3 rounded-lg text-xs">Check</button>
+      {items.map((e, index) => {
+        const result = feedback[e.id];
+        const resultId = `${feedbackId}-notebook-${index}`;
+        return (
+          <div key={e.id} className="bg-surface border border-line rounded-xl p-3 space-y-1">
+            <p className="text-xs text-ink2">“{e.original}” → <span className="font-semibold text-ink">{e.corrected}</span></p>
+            <p className="text-[11px] text-ink3">{e.why || explainCorrection(e.original, e.corrected)}</p>
+            <div className="flex gap-2">
+              <input
+                value={typed[e.id] || ''}
+                onChange={(ev) => {
+                  setTyped((current) => ({ ...current, [e.id]: ev.target.value }));
+                  setFeedback((current) => ({ ...current, [e.id]: null }));
+                }}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    check(e);
+                  }
+                }}
+                placeholder="Retype the correction…"
+                lang={activeLanguage().id}
+                aria-label={`Retype the correction for ${e.original}`}
+                aria-invalid={result?.kind === 'wrong' ? true : undefined}
+                aria-describedby={result ? resultId : undefined}
+                className="flex-1 min-w-0 bg-surface2 border border-line rounded-lg px-3 py-2.5 text-sm text-ink placeholder:text-ink3 focus:outline-none focus:border-ink"
+              />
+              <button
+                type="button"
+                onClick={() => check(e)}
+                disabled={!String(typed[e.id] || '').trim()}
+                aria-label={`Check the correction for ${e.original}`}
+                className="btn btn-secondary min-h-11 px-3 rounded-lg text-xs disabled:opacity-40"
+              >
+                Check
+              </button>
+            </div>
+            {result ? (
+              <p
+                id={resultId}
+                role={result.kind === 'error' ? 'alert' : 'status'}
+                aria-live={result.kind === 'error' ? 'assertive' : 'polite'}
+                className={`text-xs rounded-lg px-3 py-2 ${
+                  result.kind === 'wrong' || result.kind === 'error'
+                    ? 'bg-surface text-red-500'
+                    : result.kind === 'retired'
+                      ? 'bg-successsoft text-success'
+                      : 'bg-surface2 text-ink2'
+                }`}
+              >
+                {result.text}
+              </p>
+            ) : e.correctedByLearner ? (
+              <p className="text-[11px] text-ink">✓ Corrected by you.</p>
+            ) : null}
+            {void tick}
           </div>
-          {e.correctedByLearner && <p className="text-[11px] text-ink">✓ Corrected by you.</p>}
-          {void tick}
-        </div>
-      ))}
-    </div>
+        );
+      })}
+    </section>
   );
 }
 // Copy the sentence exactly. Case-insensitive, but accents and every word

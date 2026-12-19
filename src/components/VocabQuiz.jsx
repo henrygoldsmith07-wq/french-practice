@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { rateCard } from '../lib/storage';
 import { newEncounterId } from '../lib/evidenceIdentity';
 import { speak, ttsSupported } from '../lib/tts';
@@ -65,6 +65,11 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
   const [result, setResult] = useState(null); // null | 'right' | 'wrong'
   const [score, setScore] = useState({ right: 0, total: 0 });
   const [round, setRound] = useState(0); // bump to reshuffle a replay
+  const inputRef = useRef(null);
+  const nextRef = useRef(null);
+  const firstChoiceRef = useRef(null);
+  const scoreRef = useRef(null);
+  const focusTransitionRef = useRef({ key: null, answered: false, done: false });
 
   const entry = deck[index];
   // Question shape rotates by position; a listen question needs TTS support.
@@ -77,6 +82,25 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
     if (mode !== 'choice' || !entry) return [];
     return shuffle([entry.en, ...distractors(entry, library)]);
   }, [entry, library, mode, round]);
+
+  // Keep keyboard focus with the learner through each transition. Check
+  // disables the answer and mounts Next; advancing can reuse the input or
+  // replace it with choices, and See results replaces the whole question.
+  // Comparing the last transition makes StrictMode replay and ordinary typing
+  // no-ops instead of stealing focus on every render.
+  useEffect(() => {
+    const done = deck.length > 0 && index >= deck.length;
+    const current = { key: `${index}:${mode}:${round}`, answered: !!result, done };
+    const previous = focusTransitionRef.current;
+    if (previous.key === current.key && previous.answered === current.answered && previous.done === current.done) return;
+    focusTransitionRef.current = current;
+    if (done && !previous.done) scoreRef.current?.focus();
+    else if (current.answered && !previous.answered) nextRef.current?.focus();
+    else if (!current.answered && !done && deck.length > 0) {
+      if (mode === 'choice') firstChoiceRef.current?.focus();
+      else inputRef.current?.focus();
+    }
+  }, [deck.length, index, mode, result, round]);
 
   if (!deck.length) {
     return (
@@ -96,7 +120,14 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
       <div className="h-full grid place-items-center px-4">
         <div className="max-w-xs w-full text-center space-y-5">
           <div>
-            <p className="text-5xl font-bold text-ink tabular-nums">{pct}%</p>
+            <p
+              ref={scoreRef}
+              tabIndex={-1}
+              aria-label={`Quiz complete: ${score.right} out of ${score.total} correct`}
+              className="text-5xl font-bold text-ink tabular-nums"
+            >
+              {pct}%
+            </p>
             <p className="text-sm text-ink2 mt-1">{score.right}/{score.total} correct</p>
           </div>
           <p className="text-xs text-ink3">
@@ -111,6 +142,9 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
             </button>
             <button onClick={onBack} className="btn btn-primary flex-1 min-h-11 rounded-xl text-sm">Done</button>
           </div>
+          <p className="sr-only" role="status" aria-live="polite">
+            Quiz complete: {score.right} out of {score.total} correct
+          </p>
         </div>
       </div>
     );
@@ -197,7 +231,7 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
         {/* answer surface */}
         {mode === 'choice' ? (
           <div className="grid gap-2">
-            {options.map((opt) => {
+            {options.map((opt, optionIndex) => {
               const isRight = opt === entry.en;
               const picked = result && (isRight || (result === 'wrong' && opt === answer));
               const tone = !result
@@ -210,6 +244,7 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
               return (
                 <button
                   key={opt}
+                  ref={optionIndex === 0 ? firstChoiceRef : undefined}
                   disabled={!!result}
                   onClick={() => { setAnswer(opt); grade(isRight); }}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left text-sm transition-colors ${tone}`}
@@ -224,6 +259,7 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
         ) : (
           <div className="space-y-2">
             <input
+              ref={inputRef}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (result ? next() : submitTyped())}
@@ -258,7 +294,7 @@ export default function VocabQuiz({ deck, library, title, onRate, onXp, onActivi
               </p>
               {entry.example && <p className="text-[12px] text-ink3 mt-1.5 italic" lang="fr">{entry.example}</p>}
             </div>
-            <button onClick={next} autoFocus className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+            <button ref={nextRef} onClick={next} autoFocus className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
               {index + 1 >= deck.length ? 'See results' : 'Next'}
             </button>
           </div>

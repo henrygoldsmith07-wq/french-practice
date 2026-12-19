@@ -1,8 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   selectImportantErrors, comparisonView, buildRepairTasks, repairSummary, groupErrorsByCategory,
 } from '../lib/writingRepair';
 import { Check } from './icons';
+
+const FEEDBACK_COPY = {
+  incorrect: 'Not quite yet. Compare your answer with the improved version, then try again.',
+  correct: 'Correct. This repair is complete.',
+};
 
 // The active repair step after writing feedback. The rule the product
 // promises: at most three errors worth learning from, each shown as
@@ -14,6 +19,8 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
   const [drafts, setDrafts] = useState({});
   const [rewrite, setRewrite] = useState('');
   const [rewriteDone, setRewriteDone] = useState(false);
+  const [feedback, setFeedback] = useState({});
+  const feedbackId = useId();
 
   const selected = useMemo(() => selectImportantErrors(corrections, { max: 3 }), [corrections]);
   const tasks = useMemo(() => buildRepairTasks(selected), [selected]);
@@ -44,6 +51,7 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
       .replace(/\s+/g, ' ')
       .trim();
     const ok = task.accept.some((a) => normalise(a) === normalise(typed));
+    setFeedback((current) => ({ ...current, [task.id]: ok ? 'correct' : 'incorrect' }));
     if (ok && !repairedIds.includes(task.id)) {
       const next = [...repairedIds, task.id];
       setRepairedIds(next);
@@ -70,6 +78,8 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
         {tasks.map((task, i) => {
           const view = comparisonView(task.original, task.improved, task.why);
           const done = repairedIds.includes(task.id);
+          const result = feedback[task.id];
+          const resultId = `${feedbackId}-task-${i}`;
           return (
             <li key={task.id} className="rounded-xl border border-line bg-surface2 p-3.5 space-y-2">
               <div className="flex items-center gap-2">
@@ -87,9 +97,14 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
                   <span className="sr-only">Type the corrected sentence</span>
                   <input
                     value={drafts[task.id] || ''}
-                    onChange={(e) => setDrafts((d) => ({ ...d, [task.id]: e.target.value }))}
+                    onChange={(e) => {
+                      setDrafts((d) => ({ ...d, [task.id]: e.target.value }));
+                      setFeedback((current) => ({ ...current, [task.id]: null }));
+                    }}
                     placeholder={task.repairPrompt}
                     lang="fr"
+                    aria-invalid={result === 'incorrect' ? true : undefined}
+                    aria-describedby={result ? resultId : undefined}
                     className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                   />
                 </label>
@@ -102,6 +117,16 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
                   <Check size={12} /> Check
                 </button>
               </div>
+              {result && (
+                <p
+                  id={resultId}
+                  role="status"
+                  aria-live="polite"
+                  className={`text-xs rounded-lg px-3 py-2 ${result === 'correct' ? 'bg-successsoft text-success' : 'bg-surface text-ink2'}`}
+                >
+                  {FEEDBACK_COPY[result]}
+                </p>
+              )}
             </li>
           );
         })}
@@ -129,7 +154,7 @@ export default function WritingRepairLoop({ corrections = [], onRepaired, onReco
         >
           Save my rewrite
         </button>
-        {rewriteDone && <p className="text-xs text-success">{repairSummary(repairedIds)}</p>}
+        {rewriteDone && <p role="status" aria-live="polite" className="text-xs text-success">{repairSummary(repairedIds)}</p>}
       </div>
     </section>
   );

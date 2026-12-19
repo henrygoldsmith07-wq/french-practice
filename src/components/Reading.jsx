@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { READING_KINDS, READING_TEXTS, getText } from '../lib/reading';
 import { allEntries } from '../lib/vocab';
 import { translateWord, friendlyError } from '../lib/groq';
@@ -117,7 +117,7 @@ function TappableParagraph({ fr, en, showEnglish, onWord }) {
           ) : (
             <button
               key={i}
-              onClick={() => onWord(chunk, fr)}
+              onClick={(event) => onWord(chunk, fr, event.currentTarget)}
               className="rounded hover:bg-surface2 focus-visible:bg-surface2 focus:outline-none"
             >
               {chunk}
@@ -132,23 +132,40 @@ function TappableParagraph({ fr, en, showEnglish, onWord }) {
 
 // Bottom popover for a tapped word: gloss → vocab dict → cached LLM lookup.
 function WordPopover({ lookup, onClose }) {
-  const { word, translation, loading } = lookup;
+  const { word, translation, loading, error } = lookup;
   const saved = isInNotebook(`nb-word-${normalizeWord(word)}`);
   const [savedTick, setSavedTick] = useState(0);
   void savedTick;
+  const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    closeRef.current?.focus();
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className="fixed left-0 right-0 bottom-16 z-40 px-4 pointer-events-none">
-      <div className="max-w-md mx-auto pointer-events-auto fade-in bg-surface border border-line rounded-2xl shadow-xl shadow-black/20 px-4 py-3 flex items-center gap-3">
-        <div className="flex-1 min-w-0">
+      <div role="dialog" aria-label={`Translation for ${word}`} className="max-w-md mx-auto pointer-events-auto fade-in bg-surface border border-line rounded-2xl shadow-xl shadow-black/20 px-4 py-3 flex items-center gap-3">
+        <div className="flex-1 min-w-0" aria-live="polite" aria-atomic="true">
           <p className="text-sm font-semibold text-ink" lang="fr">{word}</p>
           {loading
             ? <Spinner label="Looking up…" />
-            : <p className="text-xs text-ink2 truncate">{translation || 'No translation found'}</p>}
+            : error
+              ? <p role="alert" className="text-xs text-ink2">{error}</p>
+              : <p className="text-xs text-ink2 truncate">{translation || 'No translation found'}</p>}
         </div>
         <SpeakButton text={word} label="Listen" />
-        {!loading && translation && (
+        {!loading && !error && translation && (
           <button
+            type="button"
             onClick={() => {
               if (!saved) {
                 saveToNotebook({ id: `nb-word-${normalizeWord(word)}`, fr: word, en: translation, note: 'from reading' });
@@ -156,14 +173,20 @@ function WordPopover({ lookup, onClose }) {
               }
             }}
             aria-label={saved ? 'Saved to notebook' : 'Save to notebook'}
-            className={`inline-flex items-center gap-1 px-2 py-1 min-h-8 rounded-lg text-[11px] font-medium ${
+            className={`inline-flex items-center gap-1 px-2 py-1 min-h-11 min-w-11 rounded-lg text-[11px] font-medium ${
               saved ? 'bg-accent text-onaccent' : 'bg-surface2 text-ink2 hover:bg-line'
             }`}
           >
             {saved ? <BookmarkFilled size={12} /> : <Bookmark size={12} />} {saved ? 'Saved' : 'Save'}
           </button>
         )}
-        <button onClick={onClose} aria-label="Close translation" className="w-8 h-8 grid place-items-center rounded-full text-ink3 hover:bg-surface2">
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close translation"
+          className="min-h-11 min-w-11 grid place-items-center rounded-full text-ink3 hover:bg-surface2"
+        >
           <X size={14} />
         </button>
       </div>
@@ -172,7 +195,7 @@ function WordPopover({ lookup, onClose }) {
 }
 
 function useWordLookup(text, apiKey, mockMode) {
-  const [lookup, setLookup] = useState(null); // { word, translation, loading }
+  const [lookup, setLookup] = useState(null); // { word, translation, loading, error }
 
   const gloss = useMemo(() => {
     const g = {};
@@ -185,35 +208,44 @@ function useWordLookup(text, apiKey, mockMode) {
   // arrives after the popover has already moved to word B and overwrites it —
   // the popover then shows B's spelling with A's translation.
   const seqRef = useRef(0);
+  const returnFocusRef = useRef(null);
 
-  const onWord = async (raw, sentence) => {
+  const onWord = async (raw, sentence, trigger) => {
     const word = raw.replace(/[«»".,;:!?()]/g, '').trim();
     const key = normalizeWord(word);
     if (!key) return;
+    if (trigger && typeof trigger.focus === 'function') returnFocusRef.current = trigger;
     seqRef.current += 1;
     const seq = seqRef.current;
     const local = gloss[key] || VOCAB_DICT[key] || getCachedWord(key);
     if (local) {
-      if (seq === seqRef.current) setLookup({ word, translation: local, loading: false });
+      if (seq === seqRef.current) setLookup({ word, translation: local, loading: false, error: '' });
       return;
     }
-    setLookup({ word, translation: '', loading: true });
+    setLookup({ word, translation: '', loading: true, error: '' });
     try {
       const t = await translateWord(apiKey, { word, context: sentence, mock: mockMode });
       if (seq !== seqRef.current) return; // a newer tap already won
       if (t) cacheWord(key, t);
-      setLookup({ word, translation: t, loading: false });
+      setLookup({ word, translation: t, loading: false, error: '' });
     } catch (e) {
       if (seq !== seqRef.current) return;
-      setLookup({ word, translation: friendlyError(e), loading: false });
+      setLookup({ word, translation: '', loading: false, error: friendlyError(e) });
     }
   };
 
-  return { lookup, onWord, close: () => setLookup(null) };
+  const close = () => {
+    setLookup(null);
+    const trigger = returnFocusRef.current;
+    if (trigger && trigger.isConnected !== false) trigger.focus?.();
+  };
+
+  return { lookup, onWord, close };
 }
 
 function TextReader({ text, apiKey, mockMode, onXp, onActivity, onBack }) {
   const [showEnglish, setShowEnglish] = useState(false);
+  const readingPanelId = useId();
   const [quiz, setQuiz] = useState(null);
   const { lookup, onWord, close } = useWordLookup(text, apiKey, mockMode);
   // A ref, not render state: the translation can be turned on and off mid-quiz.
@@ -262,13 +294,15 @@ function TextReader({ text, apiKey, mockMode, onXp, onActivity, onBack }) {
         <span className="px-1.5 py-0.5 rounded-md border border-line text-[10px] font-semibold text-ink3">{text.cefr}</span>
         <button
           onClick={toggleEnglish}
-          className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8"
+          aria-expanded={showEnglish}
+          aria-controls={readingPanelId}
+          className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11"
         >
           {showEnglish ? 'Hide English' : 'Dual-language'}
         </button>
       </div>
 
-      <article className="bg-surface border border-line rounded-2xl p-5 space-y-4">
+      <article id={readingPanelId} className="bg-surface border border-line rounded-2xl p-5 space-y-4">
         {text.paragraphs.map((p, i) => (
           <TappableParagraph key={i} fr={p.fr} en={p.en} showEnglish={showEnglish} onWord={onWord} />
         ))}
@@ -335,6 +369,7 @@ function TextReader({ text, apiKey, mockMode, onXp, onActivity, onBack }) {
 function StoryReader({ text, apiKey, mockMode, onBack }) {
   const [nodeId, setNodeId] = useState(text.start);
   const [showEnglish, setShowEnglish] = useState(false);
+  const readingPanelId = useId();
   const { lookup, onWord, close } = useWordLookup(text, apiKey, mockMode);
   const node = text.nodes[nodeId];
 
@@ -342,12 +377,17 @@ function StoryReader({ text, apiKey, mockMode, onBack }) {
     <Shell title={text.title} onBack={onBack}>
       <div className="flex items-center justify-between">
         <span className="px-1.5 py-0.5 rounded-md border border-line text-[10px] font-semibold text-ink3">{text.cefr}</span>
-        <button onClick={() => setShowEnglish((v) => !v)} className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8">
+        <button
+          onClick={() => setShowEnglish((v) => !v)}
+          aria-expanded={showEnglish}
+          aria-controls={readingPanelId}
+          className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11"
+        >
           {showEnglish ? 'Hide English' : 'Dual-language'}
         </button>
       </div>
 
-      <article className="bg-surface border border-line rounded-2xl p-5 space-y-4 fade-in" key={nodeId}>
+      <article id={readingPanelId} className="bg-surface border border-line rounded-2xl p-5 space-y-4 fade-in" key={nodeId}>
         {node.paragraphs.map((p, i) => (
           <TappableParagraph key={i} fr={p.fr} en={p.en} showEnglish={showEnglish} onWord={onWord} />
         ))}

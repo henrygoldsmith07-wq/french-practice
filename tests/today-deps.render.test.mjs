@@ -128,6 +128,29 @@ for (const order of ORDERS) {
   }
 }
 
+// ---- 1b. the visual session progress is exposed to assistive technology --
+
+{
+  const d = loaders();
+  const ui = await renderToday(impl(d));
+  try {
+    await resolveAll(d, ['entries', 'scenarios', 'grammar', 'listening', 'study']);
+    const progress = ui.container.querySelector('[role="progressbar"][aria-label="Today\'s session progress"]');
+    assert.ok(progress, 'Today exposes its visual progress as a named progressbar');
+    const max = Number(progress.getAttribute('aria-valuemax'));
+    assert.ok(Number.isInteger(max) && max >= 1, 'the progressbar has a real step count');
+    assert.equal(progress.getAttribute('aria-valuemin'), '1', 'the first step is the minimum');
+    assert.equal(progress.getAttribute('aria-valuenow'), '1', 'the session starts on step one');
+    assert.equal(progress.getAttribute('aria-valuetext'), `Step 1 of ${max}`, 'the current step has a readable value');
+    const status = [...ui.container.querySelectorAll('[role="status"]')]
+      .find((node) => node.textContent.trim() === `Step 1 of ${max}`);
+    assert.ok(status, 'the current step is available as a status message');
+    assert.equal(status.getAttribute('aria-live'), 'polite', 'step changes are announced without taking focus');
+  } finally {
+    await close(ui);
+  }
+}
+
 // ---- 2. study failure degrades to no-measurement practice ----------------
 
 {

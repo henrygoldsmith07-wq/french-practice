@@ -504,6 +504,10 @@ export function DelayedReview({ count, onXp, onDone }) {
   const firedRef = useRef(false);
   const markRef = useRef(false);
   const complete = !items.length || idx >= items.length;
+  const promptRef = useRef(null);
+  const nextRef = useRef(null);
+  const completeRef = useRef(null);
+  const focusTransitionRef = useRef({ idx, revealed, complete });
 
   // Review is a session segment, not a terminal screen: empty review queues
   // skip immediately and completed queues hand control back after a brief
@@ -529,10 +533,22 @@ export function DelayedReview({ count, onXp, onDone }) {
     markRef.current = false;
   }, [idx]);
 
+  // Self-marking unmounts its buttons, Next unmounts itself, and the final
+  // Next replaces the prompt. Focus follows those transitions; comparing the
+  // previous state makes StrictMode replay and unrelated renders no-ops.
+  useEffect(() => {
+    const previous = focusTransitionRef.current;
+    if (previous.idx === idx && previous.revealed === revealed && previous.complete === complete) return;
+    focusTransitionRef.current = { idx, revealed, complete };
+    if (complete) completeRef.current?.focus();
+    else if (revealed) nextRef.current?.focus();
+    else if (previous.revealed || previous.idx !== idx) promptRef.current?.focus();
+  }, [idx, revealed, complete]);
+
   if (complete) {
     return (
       <div className="h-full grid place-items-center px-4">
-        <p className="text-sm text-ink2">Review complete.</p>
+        <p ref={completeRef} tabIndex={-1} className="text-sm text-ink2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ink/30">Review complete.</p>
       </div>
     );
   }
@@ -564,14 +580,17 @@ export function DelayedReview({ count, onXp, onDone }) {
   };
   return (
     <div className="h-full grid place-items-center px-4">
+      <p className="sr-only" role="status" aria-live="polite">
+        {revealed ? `Correction revealed: ${entry.corrected}` : ''}
+      </p>
       <div className="w-full max-w-md space-y-4 text-center">
         <p className="text-[11px] uppercase tracking-wider text-ink3">Prompt {idx + 1}/{items.length}</p>
-        <p className="text-lg text-ink" lang={activeLanguage().id}>«{entry.original}»</p>
+        <p ref={promptRef} tabIndex={-1} className="text-lg text-ink rounded-lg focus:outline-none focus:ring-2 focus:ring-ink/30" lang={activeLanguage().id}>«{entry.original}»</p>
         {revealed ? (
           <>
             <p className="text-lg font-semibold text-ink" lang={activeLanguage().id}>{entry.corrected}</p>
             <p className="text-[11px] text-ink3">Your answer was recorded before the correction was shown.</p>
-            <button onClick={next} className="btn btn-primary min-h-11 px-6 rounded-xl text-sm">Next</button>
+            <button ref={nextRef} onClick={next} className="btn btn-primary min-h-11 px-6 rounded-xl text-sm">Next</button>
           </>
         ) : (
           <>

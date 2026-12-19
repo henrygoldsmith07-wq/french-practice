@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITUATIONS } from '../lib/realworld';
 import { buildDrillPool, scoreGuess, drillXp } from '../lib/drills';
 import { getStarredLines, toggleStarredLine, bumpChallengeMetric, recordSkillScore } from '../lib/storage';
 import { speak, stopSpeaking } from '../lib/tts';
 import { SpeakButton } from './ui';
+import SpacedPhraseRun from './SpacedPhraseRun';
 import {
-  ChevronLeft, ChevronRight, Check, X, Volume, Pencil, Layers, Bookmark, BookmarkFilled, Trophy, Mic,
+  ChevronLeft, ChevronRight, Check, X, Volume, Pencil, Layers, Bookmark, BookmarkFilled, Trophy, Mic, RefreshCw,
 } from './icons';
 import { ICON_BTN_ROUND, ICON_BTN_SQUARE } from '../components/classNames.js';
 
@@ -16,6 +17,7 @@ const MODES = [
   { id: 'shadow', title: 'Shadowing', blurb: 'Listen, then speak along from memory', icon: Mic },
   { id: 'translate', title: 'Say it in French', blurb: 'See English — type the French line', icon: Pencil },
   { id: 'flash', title: 'Flip cards', blurb: 'Reveal French, self-mark', icon: Layers },
+  { id: 'spaced', title: 'Spaced review', blurb: 'Only phrases due today — prove they stick', icon: RefreshCw },
 ];
 
 export default function PhraseDrills({ onXp, initialPool = 'all', onBack }) {
@@ -24,6 +26,17 @@ export default function PhraseDrills({ onXp, initialPool = 'all', onBack }) {
   const [starred, setStarred] = useState(getStarredLines);
 
   useEffect(() => () => stopSpeaking(), []);
+
+  if (screen.mode === 'run' && screen.kind === 'spaced') {
+    return (
+      <SpacedPhraseRun
+        poolMode={poolMode}
+        starred={starred}
+        onXp={onXp}
+        onBack={() => setScreen({ mode: 'hub' })}
+      />
+    );
+  }
 
   if (screen.mode === 'run') {
     return (
@@ -120,6 +133,43 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
   const [correct, setCorrect] = useState(0);
   const [done, setDone] = useState(false);
   const [awarded, setAwarded] = useState(false);
+  const answerRef = useRef(null);
+  const nextRef = useRef(null);
+  const resultRef = useRef(null);
+  const playRef = useRef(null);
+  const flipRef = useRef(null);
+  const revealRef = useRef(null);
+  const focusTransitionRef = useRef({ idx, feedback, done });
+  const modeFocusTransitionRef = useRef({ idx, revealed, done, kind });
+
+  // Keep keyboard focus with the learner in the typed drill. Check disables
+  // the answer and removes its button; Next removes itself on advance. The
+  // transition comparison makes StrictMode mount replay a no-op.
+  useEffect(() => {
+    if (kind !== 'translate') return;
+    const previous = focusTransitionRef.current;
+    if (previous.idx === idx && previous.feedback === feedback && previous.done === done) return;
+    focusTransitionRef.current = { idx, feedback, done };
+    if (done) resultRef.current?.focus();
+    else if (feedback) nextRef.current?.focus();
+    else if (previous.feedback || previous.done || previous.idx !== idx) answerRef.current?.focus();
+  }, [idx, feedback, done, kind]);
+
+  // Shadowing and flip cards remove the focused control when text is revealed
+  // or a rating advances the queue. Return to the next starting action, and
+  // land on the final score when the run ends. Mount replay remains a no-op.
+  useEffect(() => {
+    if (kind !== 'shadow' && kind !== 'flash') return;
+    const previous = modeFocusTransitionRef.current;
+    if (previous.idx === idx && previous.revealed === revealed && previous.done === done && previous.kind === kind) return;
+    modeFocusTransitionRef.current = { idx, revealed, done, kind };
+    if (done) resultRef.current?.focus();
+    else if (kind === 'shadow' && revealed && !previous.revealed) revealRef.current?.focus();
+    else if (!revealed && (previous.idx !== idx || previous.revealed || previous.done || previous.kind !== kind)) {
+      if (kind === 'shadow') playRef.current?.focus();
+      else flipRef.current?.focus();
+    }
+  }, [idx, revealed, done, kind]);
 
   const item = queue[idx];
   const total = queue.length;
@@ -150,7 +200,7 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
       <div className="h-full overflow-y-auto nice-scroll px-4 py-5">
         <div className="max-w-md mx-auto space-y-4 text-center">
           <Trophy size={28} className="mx-auto text-ink" />
-          <p className="text-3xl font-bold text-ink tabular-nums">{correct}/{total}</p>
+          <p ref={resultRef} tabIndex={-1} className="text-3xl font-bold text-ink tabular-nums">{correct}/{total}</p>
           <p className="text-sm text-ink2">
             {correct === total ? 'Perfect run.' : correct >= total * 0.7 ? 'Strong — star the tricky ones.' : 'Keep drilling the same pool.'}
           </p>
@@ -218,11 +268,22 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
           <div className="h-full bg-ink rounded-full transition-all" style={{ width: `${Math.round((idx / total) * 100)}%` }} />
         </div>
 
+        <p className="sr-only" role="status" aria-live="polite">
+          {kind === 'translate' && feedback
+            ? `${feedback.ok ? 'Correct' : 'Not quite'}. ${feedback.reveal}`
+            : kind === 'shadow' && revealed
+              ? `Text revealed. ${item.fr}`
+              : kind === 'flash' && revealed
+                ? `French: ${item.fr}`
+                : ''}
+        </p>
+
         {kind === 'shadow' && (
           <div className="space-y-3">
             <div className="bg-surface border border-line rounded-2xl p-5 space-y-3 text-center">
               <p className="text-xs text-ink3">Listen, then say it aloud without looking.</p>
               <button
+                ref={playRef}
                 type="button"
                 onClick={() => speak(item.fr)}
                 className="mx-auto flex items-center gap-2 rounded-xl bg-accent text-onaccent px-4 py-3 text-sm font-semibold"
@@ -231,7 +292,7 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
               </button>
               {revealed ? (
                 <div className="space-y-1 pt-2 border-t border-line">
-                  <p className="text-[15px] font-medium text-ink" lang="fr">{item.fr}</p>
+                  <p ref={revealRef} tabIndex={-1} className="text-[15px] font-medium text-ink" lang="fr">{item.fr}</p>
                   <p className="text-xs text-ink3 italic">{item.en}</p>
                 </div>
               ) : (
@@ -260,6 +321,7 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
             <label className="block space-y-1.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-ink3">Your French</span>
               <input
+                ref={answerRef}
                 type="text"
                 value={guess}
                 onChange={(e) => setGuess(e.target.value)}
@@ -286,7 +348,7 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
                   </p>
                   <p className="text-sm text-ink mt-1" lang="fr">{feedback.reveal}</p>
                 </div>
-                <button type="button" onClick={() => advance(feedback.ok)} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+                <button ref={nextRef} type="button" onClick={() => advance(feedback.ok)} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
                   {idx + 1 < total ? 'Next' : 'See result'} <ChevronRight size={14} />
                 </button>
               </div>
@@ -297,7 +359,9 @@ function DrillRun({ kind, poolMode, starred, onXp, onStarChange, onBack }) {
         {kind === 'flash' && (
           <div className="space-y-3">
             <button
+              ref={flipRef}
               type="button"
+              aria-expanded={revealed}
               onClick={() => setRevealed((r) => !r)}
               className="w-full bg-surface border border-line rounded-2xl p-6 text-center min-h-[140px] hover:border-ink3 transition-colors"
             >

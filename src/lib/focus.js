@@ -22,7 +22,10 @@ export function habitStreak(doneMap, now = new Date()) {
   let streak = 0;
   const start = doneMap[dayStamp(now)] ? 0 : 1; // allow today to be pending
   for (let i = start; i < 400; i++) {
-    const day = dayStamp(now.getTime() - i * 86400000);
+    // Step by LOCAL calendar day, not by 86400000 ms: across a DST change a
+    // fixed-millisecond step skips or repeats a day (Mar 9 00:30 minus 24h is
+    // Mar 7 23:30 in New York), which broke habit and goal streaks.
+    const day = dayStamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
     if (doneMap[day]) streak += 1;
     else break;
   }
@@ -50,7 +53,10 @@ export function goalStreak(xpLog, goal, now = new Date()) {
   let streak = 0;
   const todayMet = (xpLog[dayStamp(now)] || 0) >= goal;
   for (let i = todayMet ? 0 : 1; i < 400; i++) {
-    const day = dayStamp(now.getTime() - i * 86400000);
+    // Step by LOCAL calendar day, not by 86400000 ms: across a DST change a
+    // fixed-millisecond step skips or repeats a day (Mar 9 00:30 minus 24h is
+    // Mar 7 23:30 in New York), which broke habit and goal streaks.
+    const day = dayStamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
     if ((xpLog[day] || 0) >= goal) streak += 1;
     else break;
   }

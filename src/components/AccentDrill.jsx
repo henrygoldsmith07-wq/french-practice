@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { recordSkillScore } from '../lib/storage';
 import { newEncounterId } from '../lib/evidenceIdentity';
-import { useTimeout } from '../hooks/useTimeout';
 import { RefreshCw, Check, X, Play } from './icons';
 import { EMPTY_CARD } from '../components/classNames.js';
 
@@ -28,8 +27,25 @@ const strip = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, '
 export default function AccentDrill({ onXp, onActivity, sessionMode, onDone }) {
   const [game, setGame] = useState(null);
   const inputRef = useRef(null);
-  // Cleared on unmount, so leaving mid-round cannot refocus a dead ref.
-  const scheduleFocus = useTimeout(() => inputRef.current?.focus(), 50);
+  const nextRef = useRef(null);
+  const scoreRef = useRef(null);
+  const focusTransitionRef = useRef({ active: false, checked: false, done: false, n: 0 });
+
+  // Keep keyboard focus with the learner through each transition. Start
+  // unmounts its own button; Check disables the input and removes its
+  // button; Next word removes itself on advance; See my score replaces the
+  // whole card. Comparing the last transition makes StrictMode mount replay
+  // a no-op, and ordinary typing (same round, same flags) never steals focus.
+  useEffect(() => {
+    const current = { active: !!game, checked: !!game?.checked, done: !!game?.done, n: game?.n ?? 0 };
+    const previous = focusTransitionRef.current;
+    if (previous.active === current.active && previous.checked === current.checked
+      && previous.done === current.done && previous.n === current.n) return;
+    focusTransitionRef.current = current;
+    if (current.done && !previous.done) scoreRef.current?.focus();
+    else if (current.checked && !previous.checked) nextRef.current?.focus();
+    else if (current.active && !current.checked && !current.done) inputRef.current?.focus();
+  }, [game]);
 
   const draw = (used) => {
     let i;
@@ -77,7 +93,6 @@ export default function AccentDrill({ onXp, onActivity, sessionMode, onDone }) {
     }
     const idx = draw(game.used);
     setGame({ n: game.n + 1, wordIdx: idx, used: [...game.used, idx], input: '', checked: false, correct: game.correct });
-    scheduleFocus();
   };
 
   if (!game) {
@@ -96,7 +111,7 @@ export default function AccentDrill({ onXp, onActivity, sessionMode, onDone }) {
     const passed = game.score >= 80;
     return (
       <div className="bg-surface border border-line rounded-2xl p-6 text-center space-y-3 fade-in">
-        <p className="text-3xl font-bold text-ink tabular-nums">{game.correct}/{ROUNDS}</p>
+        <p ref={scoreRef} tabIndex={-1} className="text-3xl font-bold text-ink tabular-nums">{game.correct}/{ROUNDS}</p>
         <p className="text-xs text-ink2">{passed ? 'Accents impeccables !' : 'è vs é trips everyone — one more round.'}</p>
         {/* Session mode: the score was already filed as a writing activity
             event above; a clean round ends the segment, below 80 the learner
@@ -118,6 +133,9 @@ export default function AccentDrill({ onXp, onActivity, sessionMode, onDone }) {
         <span>Word {game.n}/{ROUNDS}</span>
         <span>{game.correct} ✓</span>
       </div>
+      <p className="sr-only" role="status" aria-live="polite">
+        {game.checked ? `${game.lastOk ? 'Correct' : 'Not quite'}. Expected: ${word}` : ''}
+      </p>
       <div className="text-center">
         <p className="text-2xl font-bold text-ink tracking-wide">{strip(word)}</p>
         <p className="text-xs text-ink3 mt-1">{meaning}</p>
@@ -148,7 +166,7 @@ export default function AccentDrill({ onXp, onActivity, sessionMode, onDone }) {
             {game.lastOk ? <Check size={14} /> : <X size={14} />}
             {game.lastOk ? 'Parfait !' : <>It's written: <span lang="fr" className="font-bold">{word}</span></>}
           </p>
-          <button onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+          <button ref={nextRef} onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
             {game.n >= ROUNDS ? 'See my score' : 'Next word'}
           </button>
         </div>

@@ -1,9 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { activeLanguage, langName } from '../lib/i18n';
 import { useAllEntries } from '../lib/vocabAsync';
 import { recordSkillScore } from '../lib/storage';
 import { SpeakButton } from './ui';
-import { useTimeout } from '../hooks/useTimeout';
 import { Play, RefreshCw, Check, X } from './icons';
 import { EMPTY_CARD } from '../components/classNames.js';
 
@@ -45,8 +44,25 @@ export default function TranslateDrill({ onXp }) {
   );
   const [game, setGame] = useState(null);
   const inputRef = useRef(null);
-  // Cleared on unmount, so leaving mid-round cannot refocus a dead ref.
-  const scheduleFocus = useTimeout(() => inputRef.current?.focus(), 50);
+  const nextRef = useRef(null);
+  const scoreRef = useRef(null);
+  const focusTransitionRef = useRef({ active: false, checked: false, done: false, n: 0 });
+
+  // Keep keyboard focus with the learner through each transition. Start
+  // unmounts its own button; Check disables the answer and removes its
+  // button; Next removes itself on advance; See my score replaces the whole
+  // card. Comparing the last transition makes StrictMode mount replay a
+  // no-op, and ordinary typing (same round, same flags) never steals focus.
+  useEffect(() => {
+    const current = { active: !!game, checked: !!game?.checked, done: !!game?.done, n: game?.n ?? 0 };
+    const previous = focusTransitionRef.current;
+    if (previous.active === current.active && previous.checked === current.checked
+      && previous.done === current.done && previous.n === current.n) return;
+    focusTransitionRef.current = current;
+    if (current.done && !previous.done) scoreRef.current?.focus();
+    else if (current.checked && !previous.checked) nextRef.current?.focus();
+    else if (current.active && !current.checked && !current.done) inputRef.current?.focus();
+  }, [game]);
 
   // Never ask for more rounds than there are sentences. `draw` used to resample
   // until it found an unused index, which spins forever once the pool is
@@ -83,7 +99,6 @@ export default function TranslateDrill({ onXp }) {
     }
     const idx = draw(game.used);
     setGame({ n: game.n + 1, idx, used: [...game.used, idx], toFr: !game.toFr, input: '', checked: false, correct: game.correct });
-    scheduleFocus();
   };
 
   if (entries === null) {
@@ -119,7 +134,7 @@ export default function TranslateDrill({ onXp }) {
   if (game.done) {
     return (
       <div className="bg-surface border border-line rounded-2xl p-6 text-center space-y-3 fade-in">
-        <p className="text-3xl font-bold text-ink tabular-nums">{game.correct}/{rounds}</p>
+        <p ref={scoreRef} tabIndex={-1} className="text-3xl font-bold text-ink tabular-nums">{game.correct}/{rounds}</p>
         <p className="text-xs text-ink2">{game.score >= 75 ? `Solid translation in both directions!` : 'Both directions — that is how it sticks.'}</p>
         <button onClick={start} className="btn btn-secondary min-h-10 px-4 rounded-xl text-xs"><RefreshCw size={12} /> Again</button>
       </div>
@@ -138,6 +153,9 @@ export default function TranslateDrill({ onXp }) {
         <span className="font-semibold">{game.toFr ? `EN → ${langCode().toUpperCase()}` : `${langCode().toUpperCase()} → EN`}</span>
         <span>{game.correct} ✓</span>
       </div>
+      <p className="sr-only" role="status" aria-live="polite">
+        {game.checked ? `${game.lastOk ? 'Correct' : 'Not quite'}. Expected: ${target}` : ''}
+      </p>
       <div className="flex items-start gap-2">
         <p className="flex-1 text-[15px] text-ink leading-relaxed" lang={game.toFr ? 'en' : langCode()}>{source}</p>
         {!game.toFr && <SpeakButton text={source} label="Listen" />}
@@ -160,8 +178,8 @@ export default function TranslateDrill({ onXp }) {
             {game.lastOk ? 'That works!' : 'Not quite —'}
           </p>
           <p className="text-sm text-ink bg-surface2 rounded-xl px-3 py-2" lang={game.toFr ? langCode() : 'en'}>{target}</p>
-          <button onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
-            {game.n >= ROUNDS ? 'See my score' : 'Next'}
+          <button ref={nextRef} onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+            {game.n >= rounds ? 'See my score' : 'Next'}
           </button>
         </div>
       ) : (

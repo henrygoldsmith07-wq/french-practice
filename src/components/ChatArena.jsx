@@ -663,7 +663,7 @@ export default function ChatArena({ apiKey, mockMode, ttsRate, level, onTtsRate,
         {redoIdx != null && phase === 'idle' && !recorder.recording && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
             <span className="text-xs text-ink"><span className="font-bold">Retrying turn {redoIdx + 1}</span> — say it again without peeking.</span>
-            <button onClick={() => setRedoIdx(null)} className="text-xs font-semibold text-ink2 hover:text-ink min-h-8 px-2">Cancel redo</button>
+            <button onClick={() => setRedoIdx(null)} className="text-xs font-semibold text-ink2 hover:text-ink min-h-11 min-w-11 px-2">Cancel redo</button>
           </div>
         )}
         {recorder.recording ? (

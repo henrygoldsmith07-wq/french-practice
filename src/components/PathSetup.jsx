@@ -92,7 +92,7 @@ export default function PathSetup({ open, onClose, onCreated }) {
   const maxItems = testState ? Math.min(testState.config.maxItems, 43) : 18;
 
   return (
-    <Modal open={open} onClose={close}>
+    <Modal open={open} onClose={close} label="Learning path setup">
       <div className="p-6 space-y-5">
         <div className="flex items-start justify-between">
           <div>
@@ -107,7 +107,12 @@ export default function PathSetup({ open, onClose, onCreated }) {
                   : 'Based on your answers'}
             </p>
           </div>
-          <button onClick={close} aria-label="Close" className="w-9 h-9 grid place-items-center rounded-full text-ink2 hover:bg-surface2">
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close learning path setup"
+            className="w-9 h-9 min-h-11 min-w-11 grid place-items-center rounded-full text-ink2 hover:bg-surface2"
+          >
             <X size={16} />
           </button>
         </div>

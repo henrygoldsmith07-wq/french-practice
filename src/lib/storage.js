@@ -164,35 +164,80 @@ export function exportProgress() {
   };
 }
 
-export function importProgress(payload) {
+// A backup is a RESTORE, not a merge. Keys the destination has but the backup
+// does not used to survive the import: restoring a 12-day streak onto a device
+// with a stale `fp.xpDay` left that old day's XP in place, so the learner saw
+// two histories spliced together. These keys are device state or one-shot
+// migration markers — they belong to the device, never to the backup.
+// Household routing is also preserved from CLEARING: without the roster and
+// its claim registry, a secret still on disk becomes unreachable (getApiKey()
+// falls back to a flat key that was never written). A backup that DOES contain
+// them still writes them back — they are only exempt from deletion.
+const DEVICE_LOCAL_KEYS = new Set([
+  KEYS.apiKey, KEYS.quota, KEYS.migrations, KEYS.reminderDay,
+  KEYS.household, KEYS.learnerRegistry,
+]);
+const RESTORE_KEYS = Object.values(KEYS).filter((key) => !DEVICE_LOCAL_KEYS.has(key));
+
+function clearStaleProgress(protectedKeys) {
+  // A key the backup mentions but cannot restore (wrong shape, injected
+  // secret) must keep the device's good copy rather than be cleared.
+  const present = new Set(protectedKeys);
+  const keys = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || present.has(key)) continue;
+      const parts = key.match(/^fp\.learner\.([^.]+)\.(.+)$/);
+      if (RESTORE_KEYS.includes(key) || (parts && RESTORE_KEYS.includes(parts[2]))) keys.push(key);
+    }
+  } catch { /* storage unavailable — restoring still writes what it can */ }
+  for (const key of keys) {
+    try { localStorage.removeItem(key); } catch { /* skip */ }
+  }
+  return keys.length;
+}
+
+export function importProgress(payload, options = {}) {
   if (!payload || payload.app !== 'le-studio' || typeof payload.data !== 'object') {
     throw new Error('That doesn’t look like a Le Studio backup file.');
   }
   const allowed = new Set(Object.values(KEYS));
   const secretKeys = new Set([KEYS.apiKey, KEYS.quota]); // secret, or transient device state
-  let restored = 0;
-  for (const [key, raw] of Object.entries(payload.data)) {
-    if (secretKeys.has(key) || !allowed.has(key)) continue; // ignore unknown/secret keys
-    if (!hasExpectedShape(key, raw)) continue; // parseable but wrong-typed values crash readers
-    try {
-      localStorage.setItem(key, raw);
-      restored += 1;
-    } catch { /* skip malformed entry */ }
-  }
+
+  // Validate the WHOLE file before touching disk. A tampered or truncated
+  // backup used to clear progress as it went, then fail halfway, leaving the
+  // learner with a partially restored device and no good copy to fall back to.
+  const writes = [];
+  const protectedKeys = Object.keys(payload.data);
   // v3+: restore each member's namespaced values with ownership preserved.
   if (payload.learners && typeof payload.learners === 'object') {
     for (const [memberId, entries] of Object.entries(payload.learners)) {
       if (!memberId || typeof entries !== 'object') continue;
       for (const [rest, raw] of Object.entries(entries)) {
-        if (typeof raw !== 'string') continue;
-        if (secretKeys.has(rest)) continue; // never import a secret from another device
-        if (!hasExpectedShape(rest, raw)) continue;
-        try {
-          localStorage.setItem(`fp.learner.${memberId}.${rest}`, raw);
-          restored += 1;
-        } catch { /* skip malformed */ }
+        // Learner keys arrive in two shapes: current backups use the full
+        // `fp.xp` suffix, old sync codes use a bare `xp`. Both are valid, so
+        // only the secret filter may reject a suffix here.
+        if (typeof raw !== 'string' || secretKeys.has(rest)) continue;
+        protectedKeys.push(`fp.learner.${memberId}.${rest}`);
+        if (!hasExpectedShape(rest, raw)) continue; // parseable but wrong-typed values crash readers
+        writes.push({ key: `fp.learner.${memberId}.${rest}`, raw });
       }
     }
+  }
+  for (const [key, raw] of Object.entries(payload.data)) {
+    if (secretKeys.has(key) || !allowed.has(key)) continue; // ignore unknown/secret keys
+    if (!hasExpectedShape(key, raw)) continue;
+    writes.push({ key, raw });
+  }
+
+  if (options.replaceStale !== false) clearStaleProgress(protectedKeys);
+  let restored = 0;
+  for (const { key, raw } of writes) {
+    try {
+      localStorage.setItem(key, raw);
+      restored += 1;
+    } catch { /* skip entries the device cannot store */ }
   }
   return restored;
 }
@@ -1319,11 +1364,17 @@ export function toggleHabit(id, day = dayStamp()) {
 // over at local midnight, matching Word of the Day and the calendars.
 const dayStamp = (d = new Date()) => localDayKey(d);
 
-export const getStreak = () => {
+export const getStreak = (now = new Date()) => {
   const s = read(KEYS.streak, { count: 0, lastDay: null });
   if (!s.lastDay) return s;
-  const yesterday = dayStamp(new Date(Date.now() - 86400000));
-  const twoDaysAgo = dayStamp(new Date(Date.now() - 2 * 86400000));
+  const ref = now instanceof Date ? now : new Date(now);
+  // Calendar days, not 86400000 ms steps: across a DST change a fixed-millisecond
+  // step skips a local day (in New York, 2026-03-09 00:30 minus 24h is
+  // 2026-03-07 23:30), which broke or falsely froze an otherwise healthy streak.
+  const calendarDay = (offset) => dayStamp(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + offset));
+  const yesterday = calendarDay(-1);
+  const twoDaysAgo = calendarDay(-2);
+  const today = dayStamp(ref);
   // A single missed day can be covered by a streak freeze (consumed once â€”
   // afterwards lastDay reads as yesterday, so this branch won't re-fire).
   // This is a PROJECTION for display only. getStreak() runs on boot, Profile,
@@ -1336,16 +1387,16 @@ export const getStreak = () => {
   // Vacation mode: while active, missed days never break the streak â€”
   // lastDay is quietly rolled forward to yesterday.
   const vac = read(KEYS.vacation, null);
-  if (s.lastDay !== dayStamp() && s.lastDay !== yesterday && vac && vac >= yesterday) {
+  if (s.lastDay !== today && s.lastDay !== yesterday && vac && vac >= yesterday) {
     const kept = { ...s, lastDay: yesterday };
     write(KEYS.streak, kept);
     return kept;
   }
   // A streak survives until a full day is missed. When it breaks, remember
   // what was lost so a paid repair remains possible for a few days.
-  if (s.lastDay !== dayStamp() && s.lastDay !== yesterday) {
-    if (s.count > 0) write(KEYS.streak, { count: 0, lastDay: null, lostCount: s.count, lostAt: dayStamp() });
-    return { count: 0, lastDay: s.lastDay, lostCount: s.count, lostAt: dayStamp() };
+  if (s.lastDay !== today && s.lastDay !== yesterday) {
+    if (s.count > 0) write(KEYS.streak, { count: 0, lastDay: null, lostCount: s.count, lostAt: today });
+    return { count: 0, lastDay: s.lastDay, lostCount: s.count, lostAt: today };
   }
   return s;
 };
@@ -1358,18 +1409,20 @@ export const REPAIR_WINDOW_DAYS = 3;
 export const getVacationUntil = () => read(KEYS.vacation, null);
 
 // Start (days > 0) or end (days = 0/null) vacation mode.
-export function setVacationDays(days) {
+export function setVacationDays(days, now = new Date()) {
   if (!days) { write(KEYS.vacation, null); return null; }
-  const until = dayStamp(new Date(Date.now() + days * 86400000));
+  const ref = now instanceof Date ? now : new Date(now);
+  const until = dayStamp(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + days));
   write(KEYS.vacation, until);
   return until;
 }
 
 // A broken streak can be bought back within REPAIR_WINDOW_DAYS.
-export function getRepairableStreak() {
+export function getRepairableStreak(now = new Date()) {
   const s = read(KEYS.streak, {});
   if (!s.lostCount || !s.lostAt) return null;
-  const ageDays = Math.floor((Date.now() - new Date(s.lostAt).getTime()) / 86400000);
+  const ref = now instanceof Date ? now : new Date(now);
+  const ageDays = Math.floor((ref.getTime() - new Date(s.lostAt).getTime()) / 86400000);
   return ageDays <= REPAIR_WINDOW_DAYS ? s.lostCount : null;
 }
 
@@ -1389,8 +1442,8 @@ export function canFreeRepairThisWeek() {
   return used !== isoWeekKey();
 }
 
-export function repairStreak({ free = false } = {}) {
-  const lost = getRepairableStreak();
+export function repairStreak({ free = false, now = new Date() } = {}) {
+  const lost = getRepairableStreak(now);
   if (!lost) return null;
   if (free) {
     if (!canFreeRepairThisWeek()) return null;
@@ -1398,7 +1451,12 @@ export function repairStreak({ free = false } = {}) {
   } else if (spendCoins(REPAIR_COST) == null) {
     return null;
   }
-  const restored = { count: lost, lastDay: dayStamp(new Date(Date.now() - 86400000)) };
+  const ref = now instanceof Date ? now : new Date(now);
+  const restored = {
+    count: lost,
+    // Local calendar yesterday, not a 24-hour step that skips a day at DST.
+    lastDay: dayStamp(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - 1)),
+  };
   write(KEYS.streak, restored);
   return restored;
 }

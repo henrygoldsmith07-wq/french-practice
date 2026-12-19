@@ -49,7 +49,7 @@ export function ProgressRing({ value, label, size = 84 }) {
 }
 
 // Five-axis radar drawn on canvas (HiDPI-aware).
-export function RadarChart({ axes, values, size = 260 }) {
+export function RadarChart({ axes, values, size = 320 }) {
   const ref = useRef(null);
 
   useEffect(() => {
@@ -64,7 +64,8 @@ export function RadarChart({ axes, values, size = 260 }) {
     const theme = themeColors();
     const cx = size / 2;
     const cy = size / 2;
-    const R = size / 2 - 34;
+    // Reserve enough outer space for labels such as Pronunciation.
+    const R = size / 2 - 64;
     const n = axes.length;
     const angle = (i) => (Math.PI * 2 * i) / n - Math.PI / 2;
 
@@ -129,7 +130,9 @@ export function RadarChart({ axes, values, size = 260 }) {
   return (
     <canvas
       ref={ref}
-      style={{ width: size, height: size }}
+      width={size}
+      height={size}
+      style={{ width: size, maxWidth: '100%', height: 'auto' }}
       role="img"
       aria-label={`Radar: ${axes.map((a, i) => `${a} ${values[i]}`).join(', ')}`}
     />

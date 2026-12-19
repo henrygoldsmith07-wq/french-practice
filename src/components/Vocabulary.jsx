@@ -11,6 +11,7 @@ import {
 } from '../lib/storage';
 import VocabCard from './VocabCard';
 import VocabQuiz from './VocabQuiz';
+import CardInfoPanel from './CardInfoPanel';
 import Memory from './Memory';
 import Mascot from './Mascot';
 import { weakEntries, notebookAsEntries, reviewOrder, dueEntries, frontierTier, isEntryDue, NEW_CARD_CAP } from '../lib/memory';
@@ -18,7 +19,7 @@ import { knowledgeProfile, knowledgeLabel, nextVocabMode } from '../lib/vocabKno
 import { fsrsRetention, isProductiveUnlocked } from '../lib/fsrs';
 import { SpeakButton } from './ui';
 import { useTimeout } from '../hooks/useTimeout';
-import { ChevronLeft, ChevronRight, Layers, Book, Plus, Trash, BarChart, Clock, Search, Target } from './icons';
+import { ChevronLeft, ChevronRight, Layers, Book, Plus, Trash, BarChart, Clock, Search, Target, HelpCircle } from './icons';
 import { CARD_ROW, CARD_ROW_ACCENT, ICON_BTN_ROUND, ICON_BTN_SQUARE, ICON_BTN_SQUARE_SM } from '../components/classNames.js';
 
 // Vocabulary hub: themed packs, a cross-pack SRS review queue, the personal
@@ -321,11 +322,18 @@ function Deck({ packId, onBack, srs, onRated, onSavedChange, apiKey, mockMode, o
   // in the render body, and a conditional hook order corrupts state when the
   // deck empties or the quiz mounts.
   const [advancing, setAdvancing] = useState(false);
+  const [showCardInfo, setShowCardInfo] = useState(false);
   const advancingRef = useRef(false);
+  const cardInfoToggleRef = useRef(null);
+  const closeCardInfo = () => {
+    setShowCardInfo(false);
+    cardInfoToggleRef.current?.focus();
+  };
   // Cleared on unmount: leaving the deck inside the 250 ms advance window used
   // to leave the advance firing against a component that no longer existed.
   const scheduleAdvance = useTimeout(() => {
     setIndex((i) => (i + 1) % deck.length);
+    setShowCardInfo(false);
     advancingRef.current = false;
     setAdvancing(false);
   }, 250);
@@ -449,7 +457,7 @@ function Deck({ packId, onBack, srs, onRated, onSavedChange, apiKey, mockMode, o
             </p>
           </div>
           <button
-            onClick={() => setIndex((i) => (i + 1) % deck.length)}
+            onClick={() => { setIndex((i) => (i + 1) % deck.length); setShowCardInfo(false); }}
             // Disabled during the 250 ms auto-advance: rating schedules its own
             // advance, and a chevron tap inside that window advanced a second
             // time — the card in between flashed past and was never rated, so
@@ -481,13 +489,27 @@ function Deck({ packId, onBack, srs, onRated, onSavedChange, apiKey, mockMode, o
         <div className="flex gap-1 p-1 bg-surface border border-line rounded-full" role="group" aria-label="Card direction">
           {['receptive','productive'].map(m=> (
             <button key={m} aria-pressed={cardMode===m} disabled={m==='productive' && !productiveReady}
-              onClick={()=> setCardMode(m)}
+              onClick={()=> { setCardMode(m); setShowCardInfo(false); }}
               title={m==='productive' && !productiveReady ? 'Unlocks after 2 successful receptive reviews' : undefined}
               className={`flex-1 py-1 rounded-full text-[11px] font-semibold ${cardMode===m ? 'bg-ink text-bg' : 'text-ink3'} ${m==='productive' && !productiveReady ? 'opacity-40' : ''}`}>
               {m==='receptive' ? `${langCode().toUpperCase()}→EN` : `EN→${langCode().toUpperCase()}`}
             </button>
           ))}
         </div>
+        {/* Anki-style card info: the stored schedule and answer history, in
+            plain English. Outside the keyboard review surface, so its keys
+            never rate a card and it cannot shadow the review shortcuts. */}
+        <button
+          ref={cardInfoToggleRef}
+          type="button"
+          onClick={() => setShowCardInfo((v) => !v)}
+          aria-expanded={showCardInfo}
+          aria-controls="card-info-panel"
+          className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-ink2 hover:text-ink py-1"
+        >
+          <HelpCircle size={14} /> {showCardInfo ? 'Hide card info' : 'Card info'}
+        </button>
+        {showCardInfo && <CardInfoPanel card={cardSrs} onClose={closeCardInfo} />}
         {retention!=null && (
           <p className="text-[11px] text-ink3 text-center">Predicted recall: {Math.round(retention*100)}% · {cardMode} · {cardSrs.D!=null ? `D${cardSrs.D} S${cardSrs.S}d` : `ease ${cardSrs.ease}`}</p>
         )}

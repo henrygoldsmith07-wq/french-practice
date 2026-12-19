@@ -63,7 +63,12 @@ export default function LearningPath({ path, dueCount, onStartLesson, onOpenSetu
         <span className="px-2 py-0.5 rounded-md border border-ink text-[11px] font-bold text-ink" title="Your CEFR level">
           {path.cefr}
         </span>
-        <button onClick={onOpenSetup} className="text-[11px] text-ink3 hover:text-ink min-h-8">
+        <button
+          type="button"
+          onClick={onOpenSetup}
+          aria-label={`Change ${goalTitle} path or retake placement`}
+          className="text-[11px] text-ink3 hover:text-ink min-h-11 min-w-11 px-2 inline-flex items-center justify-center"
+        >
           Change
         </button>
       </div>

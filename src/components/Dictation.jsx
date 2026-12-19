@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { allEntries } from '../lib/vocab';
 import { langCode as activeLangCode } from '../lib/i18n';
 import { randomPoolSentence as randomSentence, toWords, diffWordsEq } from '../lib/sentences';
@@ -13,6 +13,18 @@ import { SECTION_LABEL_SM } from '../components/classNames.js';
 
 // An accent-stripped comparison, for the levels the header labels "lenient".
 const foldAccents = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '');
+
+// The recorded verdict in words, shared by the visible result and the
+// screen-reader status region so the two can never drift apart.
+function resultCopy(result) {
+  if (!result) return '';
+  const verdict = result.accuracy === 100
+    ? 'Perfect ear.'
+    : result.accuracy >= 70
+      ? 'Well heard.'
+      : 'Tricky one — replay and compare.';
+  return `${result.accuracy} percent. ${verdict} Plus ${result.gained} XP.`;
+}
 
 // Dictée: pure listening drill. The app speaks a French sentence the learner
 // cannot see; they type what they heard and get a word-level diff + accuracy
@@ -37,8 +49,26 @@ export default function Dictation({ ttsRate, level: cefr = 'B1', onXp, onActivit
   const [played, setPlayed] = useState(false);
   const [result, setResult] = useState(null); // { hits, targetTokens, accuracy, gained }
 
+  const playRef = useRef(null);
+  const inputRef = useRef(null);
+  const resultRef = useRef(null);
+  const focusTransitionRef = useRef({ played, result });
+
   // Leaving mid-playback must not keep speaking over the next screen.
   useEffect(() => () => stopSpeaking(), []);
+
+  // Keep keyboard focus with the learner through each transition. Check
+  // unmounts the textarea and its button; Next sentence unmounts the result
+  // and remounts a disabled textarea. Comparing the last transition makes
+  // mount replay a no-op, including React StrictMode.
+  useEffect(() => {
+    const previous = focusTransitionRef.current;
+    if (previous.played === played && previous.result === result) return;
+    focusTransitionRef.current = { played, result };
+    if (result) resultRef.current?.focus();
+    else if (played && !previous.played) inputRef.current?.focus();
+    else if (!played && previous.played) playRef.current?.focus();
+  }, [played, result]);
 
   const targetWords = useMemo(() => sentence.text.split(/\s+/), [sentence]);
 
@@ -116,7 +146,7 @@ export default function Dictation({ ttsRate, level: cefr = 'B1', onXp, onActivit
             <Volume size={26} />
           </div>
           <div className="flex justify-center gap-2">
-            <button onClick={() => play(false)} className="btn btn-primary min-h-11 px-5 rounded-xl text-sm">
+            <button ref={playRef} onClick={() => play(false)} className="btn btn-primary min-h-11 px-5 rounded-xl text-sm">
               <Play size={13} /> {played ? 'Play again' : 'Play'}
             </button>
             <button onClick={() => play(true)} className="btn btn-secondary min-h-11 px-4 rounded-xl text-sm">
@@ -127,9 +157,11 @@ export default function Dictation({ ttsRate, level: cefr = 'B1', onXp, onActivit
         </div>
 
         {/* answer */}
+        <p className="sr-only" role="status" aria-live="polite">{resultCopy(result)}</p>
         {!result ? (
           <div className="space-y-2 text-left">
             <textarea
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -154,7 +186,7 @@ export default function Dictation({ ttsRate, level: cefr = 'B1', onXp, onActivit
             </button>
           </div>
         ) : (
-          <div className="fade-in bg-surface border border-line rounded-2xl p-5 space-y-4 text-left">
+          <div ref={resultRef} tabIndex={-1} className="fade-in bg-surface border border-line rounded-2xl p-5 space-y-4 text-left">
             <div className="flex items-center justify-between">
               <span className="text-2xl font-bold text-ink tabular-nums">{result.accuracy}%</span>
               <span className="text-xs text-ink2">

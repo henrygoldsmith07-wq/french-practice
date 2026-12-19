@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { getSettings, getXp, getSessions, setSettings, addXp as recordXp } from '../lib/storage';
 import { Flame, TrendingUp, Target, Calendar, CheckCircle, AlertCircle, Bell, X, Zap, Heart } from './icons';
 import useDialogFocus from '../hooks/useDialogFocus.js';
+import { habitStreak } from '../lib/habitStreak.js';
 
 export default function HabitTracker({ open, onClose }) {
   const [currentStreak, setCurrentStreak] = useState(0);
@@ -24,7 +25,7 @@ export default function HabitTracker({ open, onClose }) {
     const xp = getXp();
     
     // Current streak calculation
-    const streakData = calculateStreak(sessions);
+    const streakData = habitStreak(sessions);
     setCurrentStreak(streakData.current);
     setLongestStreak(streakData.longest);
     
@@ -41,41 +42,6 @@ export default function HabitTracker({ open, onClose }) {
     const motivation = generateMotivation(todayXp, dailyGoal, streakData.current);
     setMotivationalMessage(motivation);
   }, [open]);
-
-  const calculateStreak = (sessions) => {
-    if (!sessions || sessions.length === 0) {
-      return { current: 0, longest: 0, todayXp: 0 };
-    }
-
-    const sortedSessions = [...sessions].sort((a, b) => new Date(b.date) - new Date(a.date));
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
-    let currentStreak = 0;
-    let longestStreak = 0;
-    let todayXp = 0;
-    let consecutiveDays = 0;
-    
-    for (let i = 0; i < sortedSessions.length; i++) {
-      const sessionDate = new Date(sortedSessions[i].date);
-      sessionDate.setHours(0, 0, 0, 0);
-      
-      const diffTime = Math.abs(today.getTime() - sessionDate.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
-      if (diffDays === 0) {
-        todayXp += sortedSessions[i].xpEarned || 0;
-        consecutiveDays++;
-      } else if (diffDays === 1 && consecutiveDays > 0) {
-        currentStreak = consecutiveDays + 1;
-        longestStreak = Math.max(longestStreak, currentStreak);
-      } else if (diffDays > 1) {
-        break;
-      }
-    }
-
-    return { current: currentStreak, longest: longestStreak, todayXp };
-  };
 
   const calculateWeeklyConsistency = (sessions) => {
     const days = [];

@@ -21,14 +21,42 @@ const TrackPlayer = lazy(() => import('./Listening').then((m) => ({ default: m.T
 // Grading is deterministic and offline. AI is an enhancement elsewhere in the
 // app; it is never the source of this verdict.
 
+// The recorded verdict in words. One copy source for the visible result box
+// and the screen-reader status region, so the two can never drift apart.
+function resultCopy(result) {
+  if (result.assisted) return 'Logged as practice, not proof — the transcript was open, so this cannot count as an independent check.';
+  if (result.correct && result.delayed) return 'Logged. You showed it again after the gap.';
+  if (result.correct) return 'Logged. This counts as a real, independent check — the delayed one is still owed.';
+  return 'Not this time — it goes back on the list, and you will meet it again.';
+}
+
+// The per-item verdict in the authored check, in words. One copy source for
+// the visible line and the screen-reader announcement, so the two can never
+// drift apart. The Check/X icons alone never carried the verdict: they are
+// decorative (aria-hidden) and colour-only feedback is not perceivable.
+function itemVerdictCopy(item, picked) {
+  if (picked === item.answer) return 'Correct.';
+  return `Not quite — the correct answer is «${item.options[item.answer]}».`;
+}
+
 export default function FollowUpCheck({ task, onDone, onXp }) {
   const [result, setResult] = useState(null);
   const recordedRef = useRef(false);
+  const doneRef = useRef(null);
   const sessionId = useMemo(() => currentSessionId(), []);
+
+  // When the verdict is recorded, announce it through the status region below
+  // and land keyboard focus on the one next action. The focused control often
+  // unmounts together with the verdict (Check it, See result), which would
+  // otherwise drop focus to the page body.
+  useEffect(() => {
+    if (result) doneRef.current?.focus();
+  }, [result]);
 
   const record = (correct, score, detail, extra = {}) => {
     if (recordedRef.current || !task) return;
     recordedRef.current = true;
+    const recordedAt = new Date().toISOString();
     const payload = {
       category: task.skill,
       key: task.key,
@@ -49,17 +77,18 @@ export default function FollowUpCheck({ task, onDone, onXp }) {
       // set unconditionally.
       recordLearnerSuccess({
         ...payload,
-        // The check itself proves this is a new context: the runner administered
-        // unseen material and graded it. The store still lets the clock decide
-        // whether it also clears the delayed floor.
-        transferVerified: extra.transferVerified !== false && extra.assistance === undefined,
+        // dueLearningChecks builds a delayed task only after the real floor has
+        // passed. Keep that pass in the delayed lane instead of filing it as
+        // another transfer; only a transfer task claims new-context evidence.
+        ...(task.type === 'delayed' ? { delayed: true } : {}),
+        transferVerified: task.type !== 'delayed' && extra.transferVerified !== false && extra.assistance === undefined,
         heldOut: task.heldOut === true,
         promptNovelty: 1,
-      });
+      }, { at: recordedAt });
     } else {
-      recordLearnerError(payload);
+      recordLearnerError(payload, { at: recordedAt });
     }
-    setResult({ correct, assisted: extra.assistance != null, score: Math.round(score) });
+    setResult({ correct, assisted: extra.assistance != null, score: Math.round(score), delayed: task.type === 'delayed' });
     onXp?.(correct ? 4 : 1);
   };
 
@@ -68,6 +97,7 @@ export default function FollowUpCheck({ task, onDone, onXp }) {
   return (
     <div className="h-full overflow-y-auto nice-scroll px-4 py-6">
       <div className="max-w-md mx-auto space-y-4">
+        <p className="sr-only" role="status" aria-live="polite">{result ? resultCopy(result) : ''}</p>
         <div className="space-y-1">
           <p className="text-[10px] font-bold uppercase tracking-wider text-ink3">
             {task.type === 'delayed' ? 'Check again' : 'Use it somewhere new'}
@@ -77,14 +107,10 @@ export default function FollowUpCheck({ task, onDone, onXp }) {
         <TaskBody task={task} onFinished={record} />
         {result && (
           <div className={`rounded-xl border p-3 text-xs ${result.correct ? 'border-success/40 bg-successsoft text-success' : 'border-line bg-surface2 text-ink2'}`}>
-            {result.assisted
-              ? 'Logged as practice, not proof — the transcript was open, so this cannot count as an independent check.'
-              : result.correct
-                ? 'Logged. This counts as a real, independent check — the delayed one is still owed.'
-                : 'Not this time — it goes back on the list, and you will meet it again.'}
+            {resultCopy(result)}
           </div>
         )}
-        <button type="button" onClick={onDone} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+        <button ref={doneRef} type="button" onClick={onDone} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
           Done
         </button>
       </div>
@@ -100,6 +126,9 @@ function AuthoredBody({ task, onFinished }) {
   const [picked, setPicked] = useState(null);
   const [correct, setCorrect] = useState(0);
   const [done, setDone] = useState(false);
+  const nextRef = useRef(null);
+  const questionRef = useRef(null);
+  const previousIdxRef = useRef(idx);
   // Shuffled once per item so the answer is not always first.
   //
   // `picked` must NOT be a dependency. It was, and the memo returned `null` the
@@ -124,6 +153,25 @@ function AuthoredBody({ task, onFinished }) {
     return () => clearTimeout(timer);
   }, [done, correct, items.length, onFinished]);
 
+  // Picking an option disables every option button, including the focused
+  // one, which drops keyboard focus to the page body in real browsers. Land
+  // focus on the one next action instead; the verdict itself is announced
+  // through the status region below.
+  useEffect(() => {
+    if (picked !== null) nextRef.current?.focus();
+  }, [picked]);
+
+  // "Next item" unmounts itself when pressed, which would drop focus to the
+  // page body again. Land focus on the new question so keyboard and
+  // screen-reader users start the next item at its top. Comparing the last
+  // index skips the initial mount and makes the effect idempotent when
+  // StrictMode replays it, so opening the segment never steals focus.
+  useEffect(() => {
+    if (previousIdxRef.current === idx) return;
+    previousIdxRef.current = idx;
+    questionRef.current?.focus();
+  }, [idx]);
+
   if (!items.length) return null;
   if (done) {
     return <p className="text-sm text-ink2 tabular-nums">{correct}/{items.length}</p>;
@@ -140,11 +188,15 @@ function AuthoredBody({ task, onFinished }) {
     if (idx + 1 < items.length) setIdx((i) => i + 1);
     else setDone(true);
   };
+  // The verdict for the current item, shared by the visible line and the
+  // announcement so the two cannot drift apart.
+  const verdict = picked !== null ? itemVerdictCopy(item, picked) : '';
   return (
     <div className="space-y-3">
+      <p className="sr-only" role="status" aria-live="polite">{verdict}</p>
       <p className="text-[10px] text-ink3 text-center">Item {idx + 1}/{items.length}</p>
       <div className="bg-surface border border-line rounded-2xl p-5">
-        <p className="text-[15px] text-ink font-medium leading-relaxed" lang="fr">{item.q}</p>
+        <p ref={questionRef} tabIndex={-1} className="text-[15px] text-ink font-medium leading-relaxed" lang="fr">{item.q}</p>
       </div>
       <div className="space-y-2">
         {item.options.map((opt, i) => {
@@ -171,8 +223,11 @@ function AuthoredBody({ task, onFinished }) {
       </div>
       {picked !== null && (
         <div className="fade-in space-y-3">
+          <p className={`text-xs rounded-xl px-3 py-2 border ${picked === item.answer ? 'border-success/40 bg-successsoft text-success' : 'border-line bg-surface2 text-ink2'}`}>
+            {verdict}
+          </p>
           {item.why && <div className="bg-surface2 border border-line rounded-xl px-3.5 py-2.5"><p className="text-xs text-ink2">{item.why}</p></div>}
-          <button type="button" onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+          <button ref={nextRef} type="button" onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
             {idx + 1 < items.length ? 'Next item' : 'See result'}
           </button>
         </div>
@@ -186,7 +241,12 @@ function ProductionBody({ task, onFinished }) {
   const [text, setText] = useState('');
   const [checked, setChecked] = useState(null);
 
+  // One owed check is ONE recorded attempt: the parent records only the first
+  // verdict, so grading again here could only display a verdict the evidence
+  // never received. Lock the attempt after the first check instead of letting
+  // the body and the record disagree.
   const check = () => {
+    if (checked) return;
     const value = text.trim();
     if (!value) return;
     const outcome = gradeProduction(task, value);
@@ -203,7 +263,8 @@ function ProductionBody({ task, onFinished }) {
         <span className="sr-only">Your sentence</span>
         <textarea
           value={text}
-          onChange={(e) => { setText(e.target.value); setChecked(null); }}
+          onChange={(e) => setText(e.target.value)}
+          readOnly={checked !== null}
           rows={3}
           className="w-full rounded-xl border border-line bg-surface2 px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ink/30"
           placeholder="Write a sentence of your own…"
@@ -220,14 +281,16 @@ function ProductionBody({ task, onFinished }) {
                 : 'Write it in your own words — a copy of the studied line does not count.'}
         </p>
       )}
-      <button
-        type="button"
-        onClick={check}
-        disabled={!text.trim()}
-        className="btn btn-primary w-full min-h-11 rounded-xl text-sm disabled:opacity-40"
-      >
-        Check it
-      </button>
+      {!checked && (
+        <button
+          type="button"
+          onClick={check}
+          disabled={!text.trim()}
+          className="btn btn-primary w-full min-h-11 rounded-xl text-sm disabled:opacity-40"
+        >
+          Check it
+        </button>
+      )}
     </div>
   );
 }

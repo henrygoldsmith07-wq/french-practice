@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { Markdown, ScoreBadge, SpeakButton, Spinner } from './ui';
 import Quiz from './Quiz';
 import { ArrowRight, Book, Lightbulb } from './icons';
@@ -31,20 +31,34 @@ export function Avatar() {
 
 export function AiBubble({ text, translation, ttsRate }) {
   const [showTranslation, setShowTranslation] = useState(false);
+  const translationId = useId();
+  const hasTranslation = typeof translation === 'string' && translation.trim().length > 0;
+  // ChatArena reuses a bubble when a scenario opener or indexed turn changes.
+  // Reset before paint so the new reply never inherits the old reply's open
+  // translation; unrelated prop updates keep the learner's disclosure choice.
+  useLayoutEffect(() => {
+    setShowTranslation(false);
+  }, [text, translation]);
   return (
     <div className="flex items-end gap-2 max-w-[88%] sm:max-w-[75%] bubble-in">
       <Avatar />
       <div className="bg-surface2 rounded-2xl rounded-bl-md px-4 py-3 space-y-2">
         <p className="text-[15px] text-ink leading-relaxed" lang={targetLang()}>{text}</p>
-        {showTranslation && <p className="text-xs text-ink2 italic border-t border-line pt-2">{translation}</p>}
+        {hasTranslation && (
+          <p id={translationId} hidden={!showTranslation} className="text-xs text-ink2 italic border-t border-line pt-2">{translation}</p>
+        )}
         <div className="flex items-center gap-2">
           <SpeakButton text={text} rate={ttsRate} label="Replay" />
-          <button
-            onClick={() => setShowTranslation((v) => !v)}
-            className="text-[11px] text-ink2 hover:text-ink min-h-8 px-1"
-          >
-            {showTranslation ? 'Hide' : 'Translate'}
-          </button>
+          {hasTranslation && (
+            <button
+              onClick={() => setShowTranslation((v) => !v)}
+              aria-expanded={showTranslation}
+              aria-controls={translationId}
+              className="text-[11px] text-ink2 hover:text-ink min-h-11 min-w-11 px-1"
+            >
+              {showTranslation ? 'Hide' : 'Translate'}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -53,10 +67,15 @@ export function AiBubble({ text, translation, ttsRate }) {
 
 export function UserBubble({ turn, idx, redoActive, onRedo, onCancelRedo, onGrammarTip, apiKey, mockMode, level, correctionPolicy, onXp }) {
   const [expanded, setExpanded] = useState(false);
+  const feedbackId = useId();
   const { evaluation } = turn;
   const feedbackOff = correctionPolicy?.preference === 'off';
-  const redoHidden = redoActive && !expanded; // correction collapsed while redo active
-  void redoHidden;
+  const feedbackExpanded = expanded && !redoActive;
+  // Redo is a recall exercise: close the panel before paint and keep it
+  // closed after the retry so the old correction cannot reappear by itself.
+  useLayoutEffect(() => {
+    if (redoActive) setExpanded(false);
+  }, [redoActive]);
   return (
     <div className="flex flex-col items-end gap-1.5 bubble-in">
       <div className="flex items-end gap-2 max-w-[88%] sm:max-w-[75%]">
@@ -71,21 +90,24 @@ export function UserBubble({ turn, idx, redoActive, onRedo, onCancelRedo, onGram
         ) : !feedbackOff ? (
           <button
             onClick={() => setExpanded((v) => !v)}
-            className="text-[11px] text-ink2 hover:text-ink min-h-8 px-1"
+            aria-expanded={feedbackExpanded}
+            aria-controls={feedbackId}
+            disabled={redoActive}
+            className="text-[11px] text-ink2 hover:text-ink min-h-11 min-w-11 px-1 disabled:opacity-60"
           >
-            {expanded ? 'Hide feedback' : correctionPolicy?.timing === 'delayed' ? 'Review saved feedback' : 'Corrections & native version'}
+            {feedbackExpanded ? 'Hide feedback' : correctionPolicy?.timing === 'delayed' ? 'Review saved feedback' : 'Corrections & native version'}
           </button>
         ) : <span className="text-[11px] text-ink3 min-h-8 px-1 grid place-items-center">Feedback off</span>}
         {turn.mode !== 'fluency' && !turn.redo && (
           redoActive ? (
-            <button onClick={onCancelRedo} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800 min-h-8 px-2 rounded-lg bg-amber-50 border border-amber-200">Cancel redo</button>
+            <button onClick={onCancelRedo} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800 min-h-11 min-w-11 px-2 rounded-lg bg-amber-50 border border-amber-200">Cancel redo</button>
           ) : (
-            <button onClick={() => onRedo(idx)} className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-8 px-2 rounded-lg border border-line bg-surface hover:border-ink3">Redo this turn →</button>
+            <button onClick={() => onRedo(idx)} className="text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11 px-2 rounded-lg border border-line bg-surface hover:border-ink3">Redo this turn →</button>
           )
         )}
       </div>
-      {expanded && (
-        <div className="w-full sm:max-w-[85%] fade-in bg-surface2 border border-line rounded-2xl p-4 space-y-3 text-left">
+      {turn.mode !== 'fluency' && !feedbackOff && (
+        <div id={feedbackId} hidden={!feedbackExpanded} className="w-full sm:max-w-[85%] fade-in bg-surface2 border border-line rounded-2xl p-4 space-y-3 text-left">
           <div>
             <h4 className={SECTION_LABEL_SM}>Corrections</h4>
             {evaluation.corrections_detailed?.length ? (
@@ -105,7 +127,7 @@ export function UserBubble({ turn, idx, redoActive, onRedo, onCancelRedo, onGram
             return tipTopic ? (
               <button
                 onClick={() => onGrammarTip?.(tipTopic.id)}
-                className="w-full flex items-center gap-2.5 bg-surface border border-line rounded-xl px-3.5 py-2.5 text-left hover:border-ink3 transition-colors"
+                className="w-full flex items-center gap-2.5 bg-surface border border-line rounded-xl px-3.5 py-2.5 text-left hover:border-ink3 transition-colors min-h-11 min-w-11"
               >
                 <Book size={14} className="text-ink2 shrink-0" />
                 <span className="flex-1 text-xs text-ink">
@@ -118,7 +140,7 @@ export function UserBubble({ turn, idx, redoActive, onRedo, onCancelRedo, onGram
           })()}
         </div>
       )}
-      {redoActive && !expanded && (
+      {redoActive && !feedbackExpanded && (
         <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 w-full sm:max-w-[85%] text-left">
           Correction hidden — redo the turn from memory. Open feedback only after you retry.
         </p>
@@ -143,16 +165,20 @@ const LEVEL_LABEL = {
 export function TieredCorrections({ detailed }) {
   const [showUncertain, setShowUncertain] = useState(false);
   const [showAllStrong, setShowAllStrong] = useState(false);
+  const strongOverflowId = useId();
+  const uncertainId = useId();
   // Coach budget: the conversation keeps flowing. The strongest, most
   // important corrections lead; anything beyond the budget collapses behind
   // "more" rather than filling the screen. Style drops out entirely — it is
   // ranked away below, so the learner never reads corrections they cannot act on.
-  const ranked = rankCorrections(detailed || []);
-  const seen = new Set(ranked.map((r) => r.correction));
-  const strong = ranked.slice(0, showAllStrong ? ranked.length : COACH_BUDGET.perTurn);
-  const overflow = showAllStrong ? [] : ranked.slice(COACH_BUDGET.perTurn);
-  const soft = detailed.filter((c) => SOFT_LEVELS.has(c.level) && !seen.has(c));
-  const unsure = detailed.filter((c) => c.level === 'uncertain' && !seen.has(c));
+  const items = Array.isArray(detailed) ? detailed : [];
+  // Only genuine errors consume the ranked-error budget. Suggestions and
+  // uncertain items keep their own separate presentation below.
+  const ranked = rankCorrections(items.filter((c) => STRONG_LEVELS.has(c.level)));
+  const strong = ranked.slice(0, COACH_BUDGET.perTurn);
+  const overflow = ranked.slice(COACH_BUDGET.perTurn);
+  const soft = items.filter((c) => SOFT_LEVELS.has(c.level));
+  const unsure = items.filter((c) => c.level === 'uncertain');
   const Row = ({ c, tone }) => (
     <li className="space-y-0.5">
       <p className="text-[13px] leading-relaxed">
@@ -172,9 +198,21 @@ export function TieredCorrections({ detailed }) {
         <ul className="space-y-2">{strong.map((r, i) => <Row key={`s${i}`} c={r.correction} tone="strong" />)}</ul>
       )}
       {overflow.length > 0 && (
-        <button onClick={() => setShowAllStrong(true)} className="text-[11px] text-ink3 hover:text-ink2 min-h-8">
-          Show {overflow.length} more correction{overflow.length === 1 ? '' : 's'}
-        </button>
+        <>
+          <button
+            onClick={() => setShowAllStrong((v) => !v)}
+            aria-expanded={showAllStrong}
+            aria-controls={strongOverflowId}
+            className="text-[11px] text-ink3 hover:text-ink2 min-h-11 min-w-11"
+          >
+            {showAllStrong
+              ? 'Show fewer corrections'
+              : `Show ${overflow.length} more correction${overflow.length === 1 ? '' : 's'}`}
+          </button>
+          <ul id={strongOverflowId} hidden={!showAllStrong} className="space-y-2">
+            {overflow.map((r, i) => <Row key={`x${i}`} c={r.correction} tone="strong" />)}
+          </ul>
+        </>
       )}
       {soft.length > 0 && (
         <div>
@@ -184,12 +222,15 @@ export function TieredCorrections({ detailed }) {
       )}
       {unsure.length > 0 && (
         <div>
-          <button onClick={() => setShowUncertain((v) => !v)} className="text-[11px] text-ink3 hover:text-ink2 min-h-8">
+          <button
+            onClick={() => setShowUncertain((v) => !v)}
+            aria-expanded={showUncertain}
+            aria-controls={uncertainId}
+            className="text-[11px] text-ink3 hover:text-ink2 min-h-11 min-w-11"
+          >
             {showUncertain ? 'Hide' : `Show ${unsure.length}`} the tutor wasn’t sure about
           </button>
-          {showUncertain && (
-            <ul className="space-y-2 pt-1">{unsure.map((c, i) => <Row key={`u${i}`} c={c} tone="soft" />)}</ul>
-          )}
+          <ul id={uncertainId} hidden={!showUncertain} className="space-y-2 pt-1">{unsure.map((c, i) => <Row key={`u${i}`} c={c} tone="soft" />)}</ul>
         </div>
       )}
       {strong.length === 0 && soft.length === 0 && unsure.length === 0 && (
@@ -248,14 +289,14 @@ export function MistakeActions({ turn, apiKey, mockMode, level, onXp }) {
         <button
           onClick={runDrill}
           disabled={busy}
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-8 px-2 rounded-lg border border-line bg-surface hover:border-ink3"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11 px-2 rounded-lg border border-line bg-surface hover:border-ink3"
         >
           <Lightbulb size={12} /> {busy ? 'Building…' : 'Micro-drill this'}
         </button>
         <button
           onClick={saveFlashcard}
           disabled={saved}
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-8 px-2 rounded-lg border border-line bg-surface hover:border-ink3 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11 px-2 rounded-lg border border-line bg-surface hover:border-ink3 disabled:opacity-60"
         >
           <Book size={12} /> {saved ? 'In review queue ✓' : 'Add as flashcard'}
         </button>
@@ -331,7 +372,7 @@ export function ExplainRule({ turn, apiKey, mockMode, level }) {
   if (busy) return <div className="mt-2"><Spinner label="Digging into the rule…" /></div>;
   return (
     <div className="mt-1.5">
-      <button onClick={run} className="flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-8">
+      <button onClick={run} className="flex items-center gap-1.5 text-[11px] font-semibold text-ink2 hover:text-ink min-h-11 min-w-11">
         <Lightbulb size={13} /> Why? Explain the rule
       </button>
       {error && <p role="alert" className="text-xs text-ink">{error}</p>}

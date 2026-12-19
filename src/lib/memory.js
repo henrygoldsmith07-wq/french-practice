@@ -78,9 +78,13 @@ export function curvePoints(stability, days = 14, width = 100, height = 100) {
 // levels 0–4 scaled to the busiest day in range.
 export function heatmapWeeks(log, weeks = 15, now = new Date()) {
   const days = weeks * 7;
+  const today = now instanceof Date ? now : new Date(now);
   const stamps = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * DAY);
+    // Step by LOCAL calendar day, not by 86400000 ms: across a DST change a
+    // fixed-millisecond step skips or repeats a cell, so the 7-day grid lost
+    // e.g. 2026-03-08 in New York while still claiming seven days.
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
     const day = localDayKey(d);
     stamps.push({ day, count: log[day] || 0 });
   }

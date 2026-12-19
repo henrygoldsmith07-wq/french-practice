@@ -48,6 +48,23 @@ export default function ConjugationTrainer({ onXp, focus = null, onDone = null, 
   const [streak, setStreak] = useState(0);
   const [best, setBest] = useState(0);
   const [peeked, setPeeked] = useState(false);
+  const inputRef = useRef(null);
+  const nextRef = useRef(null);
+  const focusTransitionRef = useRef({ key: null, answered: false });
+
+  // Keep keyboard focus with the learner through each transition. Check
+  // unmounts the input and its button and mounts the verdict panel; Next
+  // remounts a fresh input. Comparing the last transition makes StrictMode
+  // mount replay a no-op, and ordinary typing (same prompt, same flags)
+  // never steals focus.
+  useEffect(() => {
+    const current = { key: prompt?.key ?? null, answered: !!result };
+    const previous = focusTransitionRef.current;
+    if (previous.key === current.key && previous.answered === current.answered) return;
+    focusTransitionRef.current = current;
+    if (current.answered && !previous.answered) nextRef.current?.focus();
+    else if (!current.answered && current.key) inputRef.current?.focus();
+  }, [prompt, result]);
 
   const nextPrompt = (prevKey) => {
     setPrompt(makePrompt(pool, { avoid: prevKey }));
@@ -123,6 +140,9 @@ export default function ConjugationTrainer({ onXp, focus = null, onDone = null, 
 
   return (
     <div className="space-y-4">
+      <p className="sr-only" role="status" aria-live="polite">
+        {result ? `${result.status === 'correct' ? 'Correct' : result.status === 'near' ? 'Almost, accent slip' : 'Not quite'}. Expected: ${result.answer}` : ''}
+      </p>
       {!focus && <LevelPicker level={level} onChange={(l) => { setLevel(l); const p = makePrompt(poolForLevel(l)); setPrompt(p); setInput(''); setResult(null); setPeeked(false); setStreak(0); encounterRef.current = newEncounterId(); }} />}
 
       {prompt ? (
@@ -147,6 +167,7 @@ export default function ConjugationTrainer({ onXp, focus = null, onDone = null, 
           {!result ? (
             <div className="space-y-2">
               <input
+                ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 lang="fr"
@@ -165,6 +186,7 @@ export default function ConjugationTrainer({ onXp, focus = null, onDone = null, 
               result={result}
               input={input}
               prompt={prompt}
+              nextRef={nextRef}
               onNext={() => nextPrompt(prompt.key)}
               // Session mode: the learner can end the drill segment after any
               // answer instead of skipping it — a completed segment reads
@@ -200,7 +222,7 @@ function LevelPicker({ level, onChange }) {
   );
 }
 
-function ResultPanel({ result, input, prompt, onNext, onDone }) {
+function ResultPanel({ result, input, prompt, onNext, onDone, nextRef }) {
   const { status, answer } = result;
   const headline = status === 'correct' ? 'Parfait.' : status === 'near' ? 'Almost — accent slip.' : 'Not quite.';
   return (
@@ -217,7 +239,7 @@ function ResultPanel({ result, input, prompt, onNext, onDone }) {
       )}
       <div className="flex gap-2">
         <SpeakButton text={spokenSentence(prompt)} label="Hear it" />
-        <button type="button" onClick={onNext} className="btn btn-primary flex-1 min-h-11 rounded-xl text-sm">
+        <button ref={nextRef} type="button" onClick={onNext} className="btn btn-primary flex-1 min-h-11 rounded-xl text-sm">
           <RefreshCw size={13} /> Next
         </button>
       </div>

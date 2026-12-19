@@ -115,7 +115,7 @@ export function getRelayConfig() {
     url: RELAY_URL || null,
     note: relayEnabled
       ? 'Live AI calls go through the authenticated server relay (the provider key never reaches the browser). Your first sessions run on a free trial — no key needed.'
-      : 'Direct Groq calls — your key stays in this browser’s localStorage only. Fine for a private tool; wire VITE_GROQ_RELAY_URL for a public launch.',
+      : 'Direct NVIDIA NIM calls — your key stays in this browser’s localStorage only. Fine for a private tool; wire VITE_GROQ_RELAY_URL for a public launch.',
   };
 }
 

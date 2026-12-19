@@ -403,6 +403,11 @@ function TodayBody({ plan, trialId, segIndex, setSegIndex, close, apiKey, mockMo
   }, []);
 
   const done = segIndex >= totalSteps;
+  // The completion screen replaces the active segment without remounting
+  // TodayBody, so the dialog hook's initial focus does not run again.
+  useEffect(() => {
+    if (done) dialogRef.current?.focus();
+  }, [done]);
   // The held-out check is an implicit extra step after the last normal segment.
   const onCheckStep = !done && segIndex >= plan.segments.length && plan.heldOut;
   const seg = onCheckStep ? null : (done ? null : plan.segments[segIndex]);
@@ -551,13 +556,24 @@ function TodayBody({ plan, trialId, segIndex, setSegIndex, close, apiKey, mockMo
         <div className="max-w-lg mx-auto flex items-center gap-3">
           <span className="text-sm font-bold text-ink whitespace-nowrap">{langName() === 'French' ? 'Aujourd\'hui' : 'Today'}</span>
           <span className="text-[11px] text-ink3 tabular-nums">{plan.totalMinutes} min</span>
-          <div className="flex-1 flex gap-1.5">
+          <div
+            className="flex-1 flex gap-1.5"
+            role="progressbar"
+            aria-label="Today's session progress"
+            aria-valuemin={1}
+            aria-valuemax={totalSteps}
+            aria-valuenow={segIndex + 1}
+            aria-valuetext={`Step ${segIndex + 1} of ${totalSteps}`}
+          >
             {(plan.heldOut ? [...plan.segments, { id: 'held-out' }] : plan.segments).map((s, i) => (
               <span key={s.id} className={`h-1.5 flex-1 rounded-full ${i < segIndex ? 'bg-success' : i === segIndex ? 'bg-ink animate-pulse' : 'bg-surface2'}`} />
             ))}
           </div>
           <button onClick={close} aria-label="End today's session" className="min-h-11 min-w-11 w-8 h-8 grid place-items-center rounded-full text-ink3 hover:text-ink"><X size={15} /></button>
         </div>
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          Step {segIndex + 1} of {totalSteps}
+        </p>
         <p className="max-w-lg mx-auto mt-1 text-[11px] text-ink3">
           {seg ? seg.why : 'A short, unscaffolded check on material you haven\'t practised — measurement only.'}
         </p>

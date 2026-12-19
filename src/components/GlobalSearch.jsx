@@ -17,11 +17,16 @@ import useDialogFocus from '../hooks/useDialogFocus.js';
 // topics, readings, listening tracks and personal Field Notes — with deep links into each.
 
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const notebookHas = (entries, entry) => {
+  const key = norm(entry.fr).trim();
+  return entries.some((note) => norm(note.fr).trim() === key);
+};
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 export default function GlobalSearch({ open, onClose, onGo }) {
   const [q, setQ] = useState('');
   const [savedIds, setSavedIds] = useState([]);
+  const [saveNotice, setSaveNotice] = useState(null);
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
   useDialogFocus(dialogRef, { active: open, initialRef: inputRef });
@@ -38,6 +43,7 @@ export default function GlobalSearch({ open, onClose, onGo }) {
     if (open) {
       setQ('');
       setSavedIds([]);
+      setSaveNotice(null);
     }
   }, [open]);
 
@@ -71,10 +77,27 @@ export default function GlobalSearch({ open, onClose, onGo }) {
     ? results.words.length + results.scenarios.length + results.grammar.length + results.reading.length + results.listening.length + results.fieldNotes.length
     : 0;
 
+  const isSaved = (e) => savedIds.includes(e.id) || notebookHas(getNotebook(), e);
+
   const save = (e) => {
-    if (getNotebook().some((n) => n.fr === e.fr)) { setSavedIds((ids) => [...ids, e.id]); return; }
-    saveToNotebook({ id: `nb-search-${Date.now()}`, fr: e.fr, en: e.en });
-    setSavedIds((ids) => [...ids, e.id]);
+    if (notebookHas(getNotebook(), e)) {
+      setSavedIds((ids) => (ids.includes(e.id) ? ids : [...ids, e.id]));
+      setSaveNotice({ error: false, message: `${e.fr} is already in your notebook.` });
+      return;
+    }
+    let saved = false;
+    try {
+      saveToNotebook({ id: `nb-search-${Date.now()}`, fr: e.fr, en: e.en });
+      saved = notebookHas(getNotebook(), e);
+    } catch {
+      saved = false;
+    }
+    if (!saved) {
+      setSaveNotice({ error: true, message: `Could not save ${e.fr}. Your search is still here; please try again.` });
+      return;
+    }
+    setSavedIds((ids) => (ids.includes(e.id) ? ids : [...ids, e.id]));
+    setSaveNotice({ error: false, message: `${e.fr} saved to your notebook.` });
   };
 
   const Row = ({ icon: RowIcon, title, sub, badge, onClick, trailing }) => (
@@ -99,7 +122,7 @@ export default function GlobalSearch({ open, onClose, onGo }) {
           <input
             ref={inputRef}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setSaveNotice(null); }}
             placeholder="Search words, scenarios, grammar, texts…"
             aria-label="Search the whole studio"
             className="flex-1 min-w-0 bg-transparent text-sm text-ink placeholder:text-ink3 focus:outline-none py-2"
@@ -115,6 +138,16 @@ export default function GlobalSearch({ open, onClose, onGo }) {
           {results ? `${total} result${total === 1 ? '' : 's'}` : ''}
         </p>
         <div className="max-w-md mx-auto space-y-4">
+          {saveNotice && (
+            <p
+              role={saveNotice.error ? 'alert' : 'status'}
+              aria-live={saveNotice.error ? 'assertive' : 'polite'}
+              aria-atomic="true"
+              className="text-xs text-center text-ink2"
+            >
+              {saveNotice.message}
+            </p>
+          )}
           {!results && (
             <div className="space-y-4 py-2">
               <p className="text-xs text-ink3 text-center">
@@ -153,19 +186,27 @@ export default function GlobalSearch({ open, onClose, onGo }) {
           {results && results.words.length > 0 && (
             <section className="space-y-1.5">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink2">Words</h3>
-              {results.words.map((e) => (
-                <Row key={e.id} icon={BookOpen} title={e.fr} sub={e.en}
-                  trailing={
-                    <span className="flex items-center gap-1 shrink-0">
-                      <SpeakButton text={e.fr} label="Listen" />
-                      <button onClick={() => save(e)} disabled={savedIds.includes(e.id)}
-                        className="btn btn-secondary min-h-8 px-2.5 rounded-lg text-[11px] disabled:opacity-50">
-                        {savedIds.includes(e.id) ? <Check size={12} /> : 'Save'}
-                      </button>
-                    </span>
-                  }
-                />
-              ))}
+              {results.words.map((e) => {
+                const saved = isSaved(e);
+                return (
+                  <Row key={e.id} icon={BookOpen} title={e.fr} sub={e.en}
+                    trailing={
+                      <span className="flex items-center gap-1 shrink-0">
+                        <SpeakButton text={e.fr} label="Listen" />
+                        <button
+                          type="button"
+                          onClick={() => save(e)}
+                          disabled={saved}
+                          aria-label={saved ? `${e.fr} is saved in your notebook` : `Save ${e.fr} to your notebook`}
+                          className="btn btn-secondary min-h-11 min-w-11 px-2.5 rounded-lg text-[11px] disabled:opacity-50 inline-flex items-center justify-center gap-1"
+                        >
+                          {saved ? <><Check size={12} /><span>Saved</span></> : 'Save'}
+                        </button>
+                      </span>
+                    }
+                  />
+                );
+              })}
             </section>
           )}
           {results && results.scenarios.length > 0 && (

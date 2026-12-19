@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONJUGATIONS, TENSES } from '../lib/reference';
 import {
   buildQueue, gradeAnswer, recordResult, weakestAreas,
@@ -32,9 +32,28 @@ export default function ConjugationDrill({ onXp, onActivity, onBack }) {
   const [result, setResult] = useState(null);
   const [tally, setTally] = useState({ right: 0, accent: 0, wrong: 0 });
   const inputRef = useRef(null);
+  const nextRef = useRef(null);
+  const startRef = useRef(null);
+  const focusTransitionRef = useRef({ key: null, answered: false, running: false });
 
   const insight = useMemo(() => weakestAreas(stats), [stats]);
   const current = queue ? queue[index] : null;
+  const transitionKey = current?.id || 'setup';
+  const running = Boolean(queue);
+
+  // Check replaces the focused button with Next, while advancing reuses the
+  // answer input. Move focus after the commit, not while the old input is
+  // disabled. Comparing transitions keeps StrictMode and typing from stealing
+  // focus on unrelated renders.
+  useEffect(() => {
+    const previous = focusTransitionRef.current;
+    const next = { key: transitionKey, answered: Boolean(result), running };
+    if (previous.key === next.key && previous.answered === next.answered && previous.running === next.running) return;
+    focusTransitionRef.current = next;
+    if (!running && previous.running) startRef.current?.focus();
+    else if (running && next.answered && !previous.answered) nextRef.current?.focus();
+    else if (running && !next.answered && (previous.key !== next.key || previous.answered)) inputRef.current?.focus();
+  }, [transitionKey, result, running]);
 
   const start = () => {
     const next = buildQueue(stats, {
@@ -97,7 +116,6 @@ export default function ConjugationDrill({ onXp, onActivity, onBack }) {
     setIndex(index + 1);
     setEntry('');
     setResult(null);
-    inputRef.current?.focus();
   };
 
   const onKeyDown = (e) => {
@@ -123,6 +141,12 @@ export default function ConjugationDrill({ onXp, onActivity, onBack }) {
               </p>
             </div>
 
+            {result && (
+              <p className="text-xs text-ink2 bg-surface2 border border-line rounded-xl px-3 py-2" role="status" aria-live="polite">
+                Drill complete. {tally.right} correct · {tally.accent} accent · {tally.wrong} wrong. Review the patterns below or start another set.
+              </p>
+            )}
+
             <Filter
               label="Tense"
               value={tenseFilter}
@@ -137,6 +161,7 @@ export default function ConjugationDrill({ onXp, onActivity, onBack }) {
             />
 
             <button
+              ref={startRef}
               onClick={start}
               className="w-full rounded-2xl bg-ink text-bg text-sm font-semibold py-3 hover:opacity-90"
             >
@@ -211,6 +236,7 @@ export default function ConjugationDrill({ onXp, onActivity, onBack }) {
               <>
                 <Verdict result={result} person={current.person} />
                 <button
+                  ref={nextRef}
                   onClick={advance}
                   className="w-full rounded-2xl bg-ink text-bg text-sm font-semibold py-3 hover:opacity-90"
                 >
@@ -239,7 +265,7 @@ function Verdict({ result, person }) {
   }[result.verdict];
 
   return (
-    <div className={`rounded-2xl border p-4 ${tone}`} role="status">
+    <div className={`rounded-2xl border p-4 ${tone}`} role="status" aria-live="polite">
       <div className="flex items-center gap-2">
         {result.correct ? <Check size={16} /> : <X size={16} />}
         <p className="text-sm font-semibold text-ink">{heading}</p>

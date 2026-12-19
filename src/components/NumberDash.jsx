@@ -34,6 +34,25 @@ const normalise = (s) => s.replace(/,/g, '.').replace(/[^\d.:]/g, '');
 export default function NumberDash({ ttsRate, onXp, onActivity }) {
   const [round, setRound] = useState(null); // { i, item, input, checked, correct, score }
   const inputRef = useRef(null);
+  const nextRef = useRef(null);
+  const scoreRef = useRef(null);
+  const focusTransitionRef = useRef({ active: false, checked: false, done: false, n: 0 });
+
+  // Keep keyboard focus with the learner through each transition. Start
+  // unmounts its own button; Check disables the input and removes its
+  // button; Next removes itself on advance; See my score replaces the whole
+  // card. Comparing the last transition makes StrictMode mount replay a
+  // no-op, and ordinary typing (same round, same flags) never steals focus.
+  useEffect(() => {
+    const current = { active: !!round, checked: !!round?.checked, done: !!round?.done, n: round?.i ?? 0 };
+    const previous = focusTransitionRef.current;
+    if (previous.active === current.active && previous.checked === current.checked
+      && previous.done === current.done && previous.n === current.n) return;
+    focusTransitionRef.current = current;
+    if (current.done && !previous.done) scoreRef.current?.focus();
+    else if (current.checked && !previous.checked) nextRef.current?.focus();
+    else if (current.active && !current.checked && !current.done) inputRef.current?.focus();
+  }, [round]);
 
   useEffect(() => () => stopSpeaking(), []);
 
@@ -64,7 +83,6 @@ export default function NumberDash({ ttsRate, onXp, onActivity }) {
     const item = nextItem();
     setRound({ i: round.i + 1, item, input: '', checked: false, correct: round.correct });
     speak(item.say, { rate: ttsRate });
-    setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   if (!round) {
@@ -82,7 +100,7 @@ export default function NumberDash({ ttsRate, onXp, onActivity }) {
   if (round.done) {
     return (
       <div className="bg-surface border border-line rounded-2xl p-6 text-center space-y-3 fade-in">
-        <p className="text-3xl font-bold text-ink tabular-nums">{round.correct}/{ROUNDS}</p>
+        <p ref={scoreRef} tabIndex={-1} className="text-3xl font-bold text-ink tabular-nums">{round.correct}/{ROUNDS}</p>
         <p className="text-xs text-ink2">{round.score >= 80 ? 'Vos oreilles sont prêtes pour le marché !' : 'The 70–99 range takes everyone a while — again!'}</p>
         <button onClick={start} className="btn btn-secondary min-h-10 px-4 rounded-xl text-xs"><RefreshCw size={12} /> Again</button>
       </div>
@@ -96,6 +114,9 @@ export default function NumberDash({ ttsRate, onXp, onActivity }) {
         <span>{round.item.label}</span>
         <span>{round.correct} ✓</span>
       </div>
+      <p className="sr-only" role="status" aria-live="polite">
+        {round.checked ? `${round.lastOk ? 'Correct' : 'Not quite'}. Expected: ${round.item.answer}` : ''}
+      </p>
       <div className="flex gap-2">
         <button onClick={replay} className="btn btn-secondary min-h-11 px-4 rounded-xl text-xs shrink-0">🔉 Replay slow</button>
         <input
@@ -116,7 +137,7 @@ export default function NumberDash({ ttsRate, onXp, onActivity }) {
             {round.lastOk ? <Check size={14} /> : <X size={14} />}
             {round.lastOk ? 'Exact !' : `It was: ${round.item.answer} («${round.item.say}»)`}
           </p>
-          <button onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
+          <button ref={nextRef} onClick={next} className="btn btn-primary w-full min-h-11 rounded-xl text-sm">
             {round.i >= ROUNDS ? 'See my score' : 'Next'}
           </button>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, Spinner } from './ui';
 import Quiz from './Quiz';
 import { ProgressRing, RadarChart, TrendChart, renderShareCard } from './charts';
@@ -34,6 +34,10 @@ export default function SessionDashboard({ open, onClose, apiKey, mockMode, scen
   const [error, setError] = useState(null);
   const [shareUrl, setShareUrl] = useState(null);
   const [quiz, setQuiz] = useState(null); // { loading, exercises, error }
+  const quizHeadingRef = useRef(null);
+  const quizTriggerRef = useRef(null);
+  const quizRetryRef = useRef(null);
+  const quizOpenRef = useRef(false);
   const streak = getStreak();
   const pastSessions = getSessions();
   const targetLang = activeLanguage().id;
@@ -87,6 +91,21 @@ export default function SessionDashboard({ open, onClose, apiKey, mockMode, scen
     return () => { cancelled = true; };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The quiz trigger unmounts while its request is in flight. Keep focus in
+  // the persistent section, then hand it to Retry, the quiz itself, or the
+  // restored trigger when Done closes the runner.
+  useEffect(() => {
+    if (quiz) {
+      quizOpenRef.current = true;
+      if (quiz.error) quizRetryRef.current?.focus();
+      return;
+    }
+    if (quizOpenRef.current) {
+      quizOpenRef.current = false;
+      quizTriggerRef.current?.focus();
+    }
+  }, [quiz]);
+
   const close = () => {
     setReport(null);
     setError(null);
@@ -96,6 +115,8 @@ export default function SessionDashboard({ open, onClose, apiKey, mockMode, scen
   };
 
   const startQuiz = async () => {
+    if (quiz?.loading) return;
+    quizHeadingRef.current?.focus();
     setQuiz({ loading: true });
     try {
       const exercises = await quizFromConversation(apiKey, { history, level, mock: mockMode });
@@ -213,9 +234,12 @@ export default function SessionDashboard({ open, onClose, apiKey, mockMode, scen
 
             {/* quiz built from what was just said */}
             <div className="pt-2 border-t border-line">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-ink2 mb-2">Lock it in</h3>
+              <h3 ref={quizHeadingRef} tabIndex={-1} className="text-xs font-bold uppercase tracking-wider text-ink2 mb-2">Lock it in</h3>
+              <p className="sr-only" role="status" aria-live="polite">
+                {quiz?.loading ? 'Building your quiz from the conversation.' : quiz?.exercises ? 'Your conversation quiz is ready.' : ''}
+              </p>
               {!quiz ? (
-                <button onClick={startQuiz} className="btn btn-secondary min-h-11 px-5 rounded-xl text-sm">
+                <button ref={quizTriggerRef} onClick={startQuiz} className="btn btn-secondary min-h-11 px-5 rounded-xl text-sm">
                   <Target size={14} /> Quiz me on this chat
                 </button>
               ) : quiz.loading ? (
@@ -223,12 +247,13 @@ export default function SessionDashboard({ open, onClose, apiKey, mockMode, scen
               ) : quiz.error ? (
                 <div className="space-y-2">
                   <p role="alert" className="text-sm text-ink bg-surface2 border border-line rounded-xl px-4 py-3">{quiz.error}</p>
-                  <button onClick={startQuiz} className="btn btn-secondary min-h-10 px-4 rounded-xl text-xs">Try again</button>
+                  <button ref={quizRetryRef} onClick={startQuiz} className="btn btn-secondary min-h-10 px-4 rounded-xl text-xs">Try again</button>
                 </div>
               ) : (
                 <Quiz
                   exercises={quiz.exercises}
                   onXp={(n) => onXp?.(n)}
+                  focusOnMount
                   footer={<button onClick={() => setQuiz(null)} className="btn btn-secondary min-h-10 px-4 rounded-xl text-xs">Done</button>}
                 />
               )}

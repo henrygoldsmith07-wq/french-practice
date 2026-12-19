@@ -264,7 +264,11 @@ const SEASONS = [
 ];
 
 export function activeEvent(d = new Date()) {
-  const m = d.getMonth();
+  // SEASONS' month numbers are 1-based (11 = November), while getMonth() is
+  // 0-based (November = 10). Comparing them directly shifted every event a
+  // month early: on 26 November the app showed winter instead of autumn, and
+  // the spring event (from 20 February) never appeared at all.
+  const m = d.getMonth() + 1;
   const day = d.getDate();
   const after = (s) => m > s.from[0] || (m === s.from[0] && day >= s.from[1]);
   const before = (s) => m < s.to[0] || (m === s.to[0] && day <= s.to[1]);

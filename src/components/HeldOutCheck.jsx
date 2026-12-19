@@ -354,9 +354,9 @@ function SpeakingRunner({ item, objective, setObjective, confidence, setConfiden
           <p className="text-[11px] text-ink3 tabular-nums">{recorder.elapsed}s</p>
         </div>
       )}
-      {stage === 'processing' && <p className="text-center text-sm text-ink2">Evaluating your attempt…</p>}
+      {stage === 'processing' && <p role="status" aria-live="polite" className="text-center text-sm text-ink2">Evaluating your attempt…</p>}
       {objective && (
-        <p className="text-center text-[11px] text-ink3">
+        <p role="status" aria-live="polite" className="text-center text-[11px] text-ink3">
           {objective.status === 'scored'
             ? 'Attempt scored for research. Confidence below is separate from the score.'
             : objective.status === 'unavailable'
@@ -389,12 +389,26 @@ export default function HeldOutCheck({ check, onDone, apiKey, mockMode, level, t
   const startedRef = useRef(Date.now());
   const evidenceRef = useRef([]);
   const finalisingRef = useRef(false);
+  const continueRef = useRef(null);
+  const itemRef = useRef(null);
+  const focusTransitionRef = useRef({ idx: 0, objective: null });
 
   // A rapid double-tap on "Record & next" must never append the same item
   // twice or advance over the following assessment item.
   useEffect(() => {
     finalisingRef.current = false;
   }, [idx]);
+
+  // Answering disables or unmounts the old control, and advancing replaces the
+  // item. Move focus after the committed render; comparing the transition
+  // keeps StrictMode replay and confidence changes from stealing focus back.
+  useEffect(() => {
+    const previous = focusTransitionRef.current;
+    if (previous.idx === idx && previous.objective === objective) return;
+    focusTransitionRef.current = { idx, objective };
+    if (objective) continueRef.current?.focus();
+    else if (previous.idx !== idx) itemRef.current?.focus();
+  }, [idx, objective]);
 
   const item = items[idx];
   const isSpeaking = item?.skill === 'speaking';
@@ -455,17 +469,32 @@ export default function HeldOutCheck({ check, onDone, apiKey, mockMode, level, t
   }
 
   const showContinue = objective && (isSpeaking ? true : true);
+  const statusMessage = !objective || isSpeaking ? ''
+    : objective.status === 'scored'
+      ? 'Response recorded. Your result stays hidden during this check.'
+      : objective.status === 'unavailable'
+        ? 'This item is unavailable and will not be counted against you.'
+        : 'This attempt is recorded as unscored, not wrong.';
 
   return (
     <div className="h-full overflow-y-auto nice-scroll px-4 py-6">
       <div className="max-w-md mx-auto space-y-5">
+        {!isSpeaking && (
+          <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+        )}
         <div className="text-center space-y-1">
           <p className="text-[11px] uppercase tracking-wider text-ink3 tabular-nums">
             {check?.scheduledSkill ? `${check.scheduledSkill} check` : 'Check'} {idx + 1}/{items.length}
           </p>
           <p className="text-[11px] text-ink3">New material — answer from what you know. No hints here, by design.</p>
         </div>
-        <div className="bg-surface border border-line rounded-2xl p-5 space-y-4">
+        <div
+          ref={itemRef}
+          tabIndex={-1}
+          role="group"
+          aria-label={`Check item ${idx + 1} of ${items.length}`}
+          className="bg-surface border border-line rounded-2xl p-5 space-y-4 focus:outline-none focus:ring-2 focus:ring-ink/30"
+        >
           {Runner && (
             <Runner
               key={item.assessmentId || item.sourceItemId || idx}
@@ -485,13 +514,13 @@ export default function HeldOutCheck({ check, onDone, apiKey, mockMode, level, t
           {showContinue && !isSpeaking && (
             <div className="space-y-2">
               <ConfidenceChips value={confidence} onChange={setConfidence} />
-              <button onClick={finalise} className="btn btn-primary w-full min-h-11 rounded-xl text-sm inline-flex items-center justify-center gap-1.5">
+              <button ref={continueRef} onClick={finalise} className="btn btn-primary w-full min-h-11 rounded-xl text-sm inline-flex items-center justify-center gap-1.5">
                 {idx + 1 >= items.length ? 'Finish check' : 'Record & next'} <ChevronRight size={14} />
               </button>
             </div>
           )}
           {showContinue && isSpeaking && (
-            <button onClick={finalise} className="btn btn-primary w-full min-h-11 rounded-xl text-sm inline-flex items-center justify-center gap-1.5">
+            <button ref={continueRef} onClick={finalise} className="btn btn-primary w-full min-h-11 rounded-xl text-sm inline-flex items-center justify-center gap-1.5">
               {idx + 1 >= items.length ? 'Finish check' : 'Record & next'} <ChevronRight size={14} />
             </button>
           )}

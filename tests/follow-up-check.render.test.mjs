@@ -83,10 +83,29 @@ assert.ok(
 );
 assert.ok(container.innerHTML.includes('Which sentence is correct?'), 'the question is still on screen after answering');
 
+// The per-item verdict is worded and announced, not colour-and-icon only:
+// the Check/X icons are decorative (aria-hidden), so without this a screen-
+// reader user could not tell whether the pick was right or what the answer was.
+assert.ok(container.innerHTML.includes('Correct.'), 'a correct pick shows the verdict in words');
+assert.ok(
+  [...container.querySelectorAll('[role="status"]')].some((el) => el.textContent === 'Correct.'),
+  'the same verdict is announced through a status region',
+);
+assert.equal(
+  document.activeElement,
+  [...container.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Next item'),
+  'focus lands on the Next item button after picking (the picked option disables itself)',
+);
+
 // Finish the run: the first item is already answered correctly above. The
 // outcome must be recorded by the component (not passed to onDone), or the
 // due check is never discharged and stays owed.
 await click('Next item');
+assert.equal(
+  document.activeElement?.textContent,
+  'Pick the right form.',
+  'advancing lands focus on the new question (the Next button unmounts itself)',
+);
 await click('quoi');                // item 2, correct
 await click('See result');
 await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
@@ -105,6 +124,72 @@ assert.ok(
 // The session-advance contract: the Done button moves the session on.
 await click('Done');
 assert.equal(advanced.length, 1, 'the Done button advances the session exactly once');
+
+// --- wrong answer: the verdict names the correct answer, in words ─────────
+await act(async () => { root.unmount(); });
+globalThis.localStorage.clear();
+if (document.activeElement) document.activeElement.blur();
+{
+  const root2 = createRoot(container);
+  await act(async () => {
+    root2.render(React.createElement(FollowUpCheck, {
+      task: TASK,
+      apiKey: '',
+      onDone: () => {},
+    }));
+  });
+
+  const statusRegions = () => [...container.querySelectorAll('[role="status"]')];
+
+  assert.equal(document.activeElement, document.body, 'opening the segment does not steal focus');
+
+  // Item 1's correct option is 'Il a mangé'; pick a wrong one.
+  await click('Il mangeait');
+
+  const wrong = 'Not quite — the correct answer is «Il a mangé».';
+  assert.ok(
+    container.innerHTML.includes(wrong),
+    'a wrong pick names the correct answer in words, not only colour and icons',
+  );
+  assert.ok(
+    statusRegions().some((el) => el.textContent === wrong),
+    'the same wrong-answer verdict is announced through a status region',
+  );
+  const nextBtn = [...container.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Next item');
+  assert.ok(nextBtn, 'the Next item button renders after a wrong pick');
+  assert.equal(document.activeElement, nextBtn, 'focus lands on the Next item button after a wrong pick too');
+
+  // Advancing lands focus on the new question and resets the announcement.
+  await click('Next item');
+  const question = document.activeElement;
+  assert.equal(question.tagName, 'P', 'focus moves to the new question after advancing');
+  assert.equal(question.textContent, 'Pick the right form.', 'the focused element is the new item’s question');
+  assert.equal(question.getAttribute('tabindex'), '-1', 'the question is programmatically focusable');
+  assert.ok(
+    statusRegions().every((el) => el.textContent === ''),
+    'the per-item announcement resets for the new item',
+  );
+
+  await act(async () => { root2.unmount(); });
+}
+
+// StrictMode replays effects on mount. Opening the segment must not move
+// focus into the first question before the learner acts.
+if (document.activeElement) document.activeElement.blur();
+{
+  const strictRoot = createRoot(container);
+  await act(async () => {
+    strictRoot.render(React.createElement(React.StrictMode, null,
+      React.createElement(FollowUpCheck, {
+        task: TASK,
+        apiKey: '',
+        onDone: () => {},
+      }),
+    ));
+  });
+  assert.equal(document.activeElement, document.body, 'StrictMode opening does not steal focus');
+  await act(async () => { strictRoot.unmount(); });
+}
 
 console.error = origError;
 console.log('FollowUpCheck render test: PASS');
