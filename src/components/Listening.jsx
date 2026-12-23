@@ -13,7 +13,7 @@ import { getSrs, getMetrics, getReviewEvents } from '../lib/storage';
 import { allEntries } from '../lib/vocab';
 import { listeningDifficultyLadder } from '../lib/learningAdaptation';
 import { playbackFor } from '../lib/accents';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import { STAGES } from '../lib/authenticAudio';
 import { hasCapabilityNow } from '../lib/capabilities';
 import { CARD_ROW, ICON_BTN_ROUND, ICON_BTN_SQUARE, TAG_PILL } from '../components/classNames.js';

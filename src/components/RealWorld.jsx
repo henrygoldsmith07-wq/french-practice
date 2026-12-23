@@ -11,7 +11,7 @@ import {
 } from '../lib/realworld';
 import { getStarredLines, isStarredLine, toggleStarredLine } from '../lib/storage';
 import { SpeakButton } from './ui';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import {
   X, ChevronLeft, ChevronRight, Check, MessageCircle, FileText, Trophy, Search, Lightbulb, Bookmark, BookmarkFilled,
 } from './icons';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X, ArrowRight } from './icons';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 
 // One copy source for the visible verdict and the screen-reader announcement.
 // The Check/X icons are decorative, so colour and icons alone cannot carry it.

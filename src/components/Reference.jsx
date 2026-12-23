@@ -12,7 +12,7 @@ import { speak, stopSpeaking } from '../lib/tts';
 import { SpeakButton } from './ui';
 import PhraseDrills from './PhraseDrills';
 import ConjugationDrill from './ConjugationDrill';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import { X, ChevronLeft, ChevronRight, Check, Play, Book, Volume, FileText, Plus, Layers, MessageCircle, Target } from './icons';
 import { CARD_ROW, ICON_BTN_ROUND, ICON_BTN_ROUND_SOFT, ICON_BTN_SQUARE, TOP_BAR, INPUT_FIELD } from '../components/classNames.js';
 

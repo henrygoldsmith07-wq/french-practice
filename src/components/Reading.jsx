@@ -5,7 +5,7 @@ import { translateWord, friendlyError } from '../lib/groq';
 import { getCachedWord, cacheWord, saveToNotebook, isInNotebook, recordSkillScore } from '../lib/storage';
 import { newEncounterId } from '../lib/evidenceIdentity';
 import { SpeakButton, Spinner } from './ui';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import { BookOpen, ChevronLeft, ChevronRight, Check, X, RefreshCw, Bookmark, BookmarkFilled } from './icons';
 import { TAG_PILL } from '../components/classNames.js';
 
