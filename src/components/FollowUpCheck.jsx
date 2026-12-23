@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from './icons';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import { FOLLOW_UP_KINDS, followUpCopy, gradeListening, gradeProduction } from '../lib/followUp';
 import { recordLearnerError, recordLearnerSuccess } from '../lib/storage';
 import { currentSessionId } from '../lib/evidenceIdentity';

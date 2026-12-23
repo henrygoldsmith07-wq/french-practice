@@ -10,7 +10,7 @@ import {
 } from '../lib/culture';
 import { bumpChallengeMetric } from '../lib/storage';
 import { SpeakButton } from './ui';
-import { shuffleOptions } from './GrammarExercises';
+import { shuffleOptions } from '../lib/shuffleOptions';
 import { ChevronLeft, ChevronRight, Check, X, RefreshCw, Lightbulb, Trophy, Search } from './icons';
 import { getCultureSeen, saveCultureSeen } from '../lib/stores/seenStore';
 import { CARD_ROW, CARD_ROW_ACCENT, ICON_BTN_ROUND } from '../components/classNames.js';
