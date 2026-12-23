@@ -74,7 +74,7 @@ test('a wrong answer lands in the error notebook for later repair', async ({ pag
   const inf = await prompt.locator('span.italic').first().textContent();
   await page.getByLabel('Type the conjugated form').fill('xxxxx');
   await page.getByRole('button', { name: /Check/ }).click();
-  await expect(page.getByText(/^Not quite\./)).toBeVisible();
+  await expect(page.getByText('Not quite.', { exact: true })).toBeVisible();
   const verb = inf.trim();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('fp.learnerErrors.v1') || '{}'));
   const entry = (stored.entries || []).find((e) => e.key && e.key.includes(`conjugation:${verb}`));
