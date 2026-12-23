@@ -45,6 +45,18 @@ async function settle() {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 
+// The check awaits a dynamic import of lib/groq before the mock result renders.
+// Two fixed ticks are enough on a warm machine but not on a cold CI runner
+// (verify failed at line 68 on run 51273276515), so wait for the condition.
+async function waitFor(predicate, message, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await settle();
+    if (predicate()) return;
+  }
+  assert.ok(predicate(), message);
+}
+
 async function renderCard(mockMode) {
   const root = createRoot(container);
   await act(async () => {
@@ -64,9 +76,8 @@ async function renderCard(mockMode) {
   const { root, textarea } = await renderCard(true);
   await typeSentence(textarea, 'Bonjour tout le monde !');
   await act(async () => { findButton('Check my sentence').click(); });
-  await settle();
-  assert.ok(
-    [...container.querySelectorAll('div')].some((d) => /natural use of the expression/.test(d.textContent)),
+  await waitFor(
+    () => [...container.querySelectorAll('div')].some((d) => /natural use of the expression/.test(d.textContent)),
     'the success feedback is shown',
   );
   assert.equal(findButton('Try again'), undefined, 'no retry button after a correct result');
@@ -86,14 +97,14 @@ async function renderCard(mockMode) {
   const { root, textarea } = await renderCard(false);
   await typeSentence(textarea, 'Bonjour tout le monde !');
   await act(async () => { findButton('Check my sentence').click(); });
-  await settle();
+  await waitFor(() => findButton('Try again'), 'an unsuccessful result offers an explicit Try again button');
 
   const retry = findButton('Try again');
   assert.ok(retry, 'an unsuccessful result offers an explicit Try again button');
   assert.equal(findButton('Check my sentence'), undefined, 'the check button stays hidden while the result shows');
 
   await act(async () => { retry.click(); });
-  await settle();
+  await waitFor(() => findButton('Check my sentence'), 'the check button returns for the next attempt');
 
   assert.equal(findButton('Try again'), undefined, 'the retry button leaves with the result');
   assert.ok(findButton('Check my sentence'), 'the check button returns for the next attempt');
