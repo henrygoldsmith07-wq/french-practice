@@ -9,6 +9,13 @@ import { localDayKey } from './localDay.js';
 // The canonical local-day identity (localDay.js) — never hand-roll a second
 // toLocaleDateString day key; the boundary drifted between modules once already.
 const dayStamp = (d) => localDayKey(new Date(d));
+// Step by LOCAL calendar day, not by 86400000 ms: across a DST change a fixed
+// millisecond step skips or repeats a day (in America/New_York, 2026-03-09
+// 00:30 minus 24h is 2026-03-07 23:30), which shifted the 7/30-day windows and
+// week buckets by a day. Same rule as focus.js, memory.js heatmap and storage
+// streaks.
+const dayOffset = (now, daysAgo) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
+const stampDaysAgo = (now, daysAgo) => dayStamp(dayOffset(now, daysAgo));
 const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
 
 export const SKILLS = [
@@ -52,7 +59,7 @@ export const wordsLearned = (srs) => Object.values(srs).filter((s) => (s.reps ||
 
 // Sum a day-keyed log (xp or seconds) over the last N days.
 function sumOverDays(log, days, now = new Date()) {
-  const start = dayStamp(now.getTime() - (days - 1) * 86400000);
+  const start = stampDaysAgo(now, days - 1);
   let total = 0;
   let activeDays = 0;
   let best = { day: null, value: 0 };
@@ -67,7 +74,7 @@ function sumOverDays(log, days, now = new Date()) {
 
 // A period report (7 or 30 days) combining time, XP and scored activity.
 export function periodReport(days, { xpLog, timeLog, metrics, sessions }, now = new Date()) {
-  const start = dayStamp(now.getTime() - (days - 1) * 86400000);
+  const start = stampDaysAgo(now, days - 1);
   const xp = sumOverDays(xpLog, days, now);
   const time = sumOverDays(timeLog, days, now);
   const periodMetrics = metrics.filter((m) => dayStamp(m.at) >= start);
@@ -90,8 +97,8 @@ export function periodReport(days, { xpLog, timeLog, metrics, sessions }, now = 
 // fromDaysAgo is the older bound, toDaysAgo the newer (0 = today). Powers the
 // week-over-week trend and the pace behind projections.
 export function xpInRange(xpLog, fromDaysAgo, toDaysAgo, now = new Date()) {
-  const from = dayStamp(now.getTime() - fromDaysAgo * 86400000);
-  const to = dayStamp(now.getTime() - toDaysAgo * 86400000);
+  const from = stampDaysAgo(now, fromDaysAgo);
+  const to = stampDaysAgo(now, toDaysAgo);
   let total = 0;
   for (const [day, v] of Object.entries(xpLog)) if (day >= from && day <= to) total += v;
   return total;
@@ -107,14 +114,13 @@ export function dailyPace(xpLog, days = 14, now = new Date()) {
 // first. Each bucket: { start (YYYY-MM-DD Monday), label ("5 Aug"), total }.
 // Feeds the weekly-XP bar chart in the analytics view.
 export function weeklyXp(xpLog, weeks = 8, now = new Date()) {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  const monday = new Date(d.getTime() - ((d.getDay() + 6) % 7) * 86400000);
+  const mondayOffset = (now.getDay() + 6) % 7;
   const buckets = [];
   for (let i = weeks - 1; i >= 0; i--) {
-    const start = new Date(monday.getTime() - i * 7 * 86400000);
+    const start = dayOffset(now, mondayOffset + i * 7);
+    const end = dayOffset(now, mondayOffset + i * 7 - 6);
     const startStamp = dayStamp(start);
-    const endStamp = dayStamp(start.getTime() + 6 * 86400000);
+    const endStamp = dayStamp(end);
     let total = 0;
     for (const [day, v] of Object.entries(xpLog)) if (day >= startStamp && day <= endStamp) total += v;
     buckets.push({
@@ -131,18 +137,16 @@ export function weeklyXp(xpLog, weeks = 8, now = new Date()) {
 // crossed its second review (our "learned" threshold). Oldest first:
 // { start, label, total } where total is the running vocabulary size.
 export function vocabGrowth(srs, weeks = 8, now = new Date()) {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  const monday = new Date(d.getTime() - ((d.getDay() + 6) % 7) * 86400000);
+  const mondayOffset = (now.getDay() + 6) % 7;
   // Learned-on timestamps (ms): cards past two reps, dated by last review.
   const learnedOn = Object.values(srs)
     .filter((s) => (s.reps || 0) >= 2 && s.lastReviewed)
     .map((s) => new Date(s.lastReviewed).getTime());
   const buckets = [];
   for (let i = weeks - 1; i >= 0; i--) {
-    const end = new Date(monday.getTime() - i * 7 * 86400000 + 7 * 86400000 - 1);
+    const start = dayOffset(now, mondayOffset + i * 7);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (mondayOffset + i * 7 - 6), 23, 59, 59, 999);
     const total = learnedOn.filter((t) => t <= end.getTime()).length;
-    const start = new Date(monday.getTime() - i * 7 * 86400000);
     buckets.push({
       start: dayStamp(start),
       label: start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
