@@ -35,7 +35,7 @@ export default function useOnboarding({
       smartReminders: d.reminders,
       mockMode: relayEnabled ? false : (d.mock || (!d.apiKey.trim() && settings.mockMode)),
     });
-    updatePrefs({ learningStyle: d.learningStyle, lessonLength: d.lessonLength, favouriteTopics: d.favouriteTopics });
+    updatePrefs({ learningStyle: d.learningStyle, lessonLength: d.lessonLength, favouriteTopics: d.favouriteTopics, problem: d.problem });
     persistAvatar(d.avatarId);
     ownAvatar(d.avatarId);
     setAvatarId(d.avatarId);
