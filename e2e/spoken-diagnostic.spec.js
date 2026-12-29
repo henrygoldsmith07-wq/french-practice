@@ -31,10 +31,12 @@ async function bootToDiagnostic(page) {
   // slow engine never races the transition (same discipline as the other specs).
   await expect(dialog.getByText(/Which language/i).first()).toBeVisible();
   await dialog.getByRole('button', { name: /^Continue/ }).click();
-  await expect(dialog.getByText(/your level/i).first()).toBeVisible();
-  await dialog.getByRole('button', { name: /^Continue/ }).click();
-  await expect(dialog.getByText(/What do you want to practise/i).first()).toBeVisible();
+  await expect(dialog.getByText(/What do you want .* for/i).first()).toBeVisible();
   await dialog.getByRole('button', { name: /Skip goal for now/i }).click();
+  await dialog.getByRole('button', { name: /^Continue/ }).click();
+  await expect(dialog.getByText(/holding you back/i).first()).toBeVisible();
+  await dialog.getByRole('button', { name: /^Continue/ }).click();
+  await expect(dialog.getByText(/your level/i).first()).toBeVisible();
   await dialog.getByRole('button', { name: /^Continue/ }).click();
 
   await expect(dialog.getByText(/Say a few sentences/i).first()).toBeVisible({ timeout: 10_000 });

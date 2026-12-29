@@ -36,9 +36,13 @@ test.describe('first session with no key (relay build)', () => {
 
     await expect(page.getByRole('heading', { name: /Which language/i })).toBeVisible();
     await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('heading', { name: /What do you want French for/i })).toBeVisible();
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('heading', { name: /What’s holding you back/i })).toBeVisible();
+    await page.getByRole('button', { name: /^Continue/ }).click();
     await expect(page.getByRole('heading', { name: /What’s your level/i })).toBeVisible();
     await page.getByRole('button', { name: /^Continue/ }).click();
-    await expect(page.getByRole('heading', { name: /What do you want to practise/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Say a few sentences/i })).toBeVisible();
     await page.getByRole('button', { name: /^Continue/ }).click();
 
     // The closing screen must claim the AI that is actually provided.

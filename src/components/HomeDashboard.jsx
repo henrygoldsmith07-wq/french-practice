@@ -6,8 +6,6 @@ import { useScenarios } from '../hooks/useScenarios';
 import { getLanguage, hasCapabilityNow } from '../lib/languages';
 import { ArrowRight, Layers, MessageCircle, Play, Target, Mic, BookOpen, StudioMark, Bookmark } from './icons';
 import { todayBrief, progressSummary } from '../lib/todayBrief';
-import Mascot from './Mascot';
-import { CHIP } from '../components/classNames.js';
 
 function suggestScenario(sessions, scenarios = getScenarios()) {
   if (!scenarios.length) return { id: 'open', title: 'Open conversation' };
@@ -70,9 +68,11 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
     void evidenceTick;
     try { return getWeeklyPractice(); } catch { return { daysThisWeek: 0, target: 3, met: false, current: 0, best: 0 }; }
   }, [evidenceTick]);
-  // Greeting copy is per-language (French is not the only studio language).
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? language.greetings.morning : hour < 18 ? language.greetings.afternoon : language.greetings.evening;
+  // The hero's one anchor is a big numeral: the due count when something is
+  // due, else the session length. Its matching brief line is dropped from the
+  // quiet caption so the number is not said twice.
+  const dueLine = dueCount > 0 ? `${dueCount} item${dueCount === 1 ? '' : 's'} due` : null;
+  const extraLines = brief.lines.filter((line) => line !== dueLine);
 
   const startConversation = (minutes = 5) => {
     try { sessionStorage.setItem('fp.sessionMins', String(minutes)); } catch { /* restricted */ }
@@ -83,17 +83,14 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
   return (
     <div className="h-full overflow-y-auto nice-scroll">
       <div className="max-w-[1020px] mx-auto px-[22px] py-6 space-y-10">
-        {/* Hero — one dominant CTA: today's composed session. The brief
-            explains what it contains and why, in plain language. */}
-        <section className="text-center pt-4 pb-2" aria-labelledby="today-hero-title">
-          <Mascot mood="sing" size={56} className="mx-auto text-ink opacity-90" aria-hidden="true" />
-          <p className="mt-1 text-xs font-semibold text-ink2 tracking-wide" lang={language.id}>{greeting}</p>
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-line text-[11px] font-semibold text-ink2">
-            <span className="w-2 h-2 rounded-full bg-success animate-pulse" aria-hidden />
-            Le Studio · {language.name} · Today
-            <span className="hidden sm:inline">· {weekly.daysThisWeek}/{weekly.target} days this week</span>
-          </div>
-          <h2 id="today-hero-title" className="mt-5 text-[clamp(30px,6vw,52px)] font-extrabold leading-[1.05] tracking-[-0.03em] text-ink text-balance">
+        {/* Hero — one strong anchor (the big numeral), one accent colour
+            (--speak), one idea per screen. The brief still supplies the CTA
+            and the quiet reason line; the rest of the copy is cut. */}
+        <section className="text-center pt-6 pb-2" aria-labelledby="today-hero-title">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink3" lang={language.id}>
+            {language.name} · Today
+          </p>
+          <h2 id="today-hero-title" className="mt-2 text-[clamp(28px,5.6vw,44px)] font-extrabold leading-[1.04] tracking-[-0.03em] text-ink text-balance">
             {lastActivity ? (
               <>Pick up<br />where you left off.</>
             ) : (
@@ -102,57 +99,60 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
           </h2>
           {onStartToday ? (
             <>
-              <p className="mx-auto mt-4 max-w-[640px] text-[clamp(15px,2.4vw,19px)] leading-relaxed text-ink2">
-                {brief.lines.length > 0
-                  ? brief.lines.join(' · ')
-                  : 'One short session, chosen from where you are right now.'}
+              <div className="mt-6 flex items-end justify-center gap-2" aria-label={dueCount > 0 ? `${dueCount} items due` : `${brief.minutes} minute session`}>
+                <span className="text-[clamp(64px,20vw,104px)] font-extrabold leading-[0.8] tracking-[-0.05em] text-speak tabular-nums">
+                  {dueCount > 0 ? dueCount : brief.minutes}
+                </span>
+                <span className="pb-2 text-sm font-semibold text-ink2">
+                  {dueCount > 0 ? 'items due' : 'min session'}
+                </span>
+              </div>
+              {extraLines.length > 0 && (
+                <p className="mx-auto mt-4 max-w-[420px] text-sm leading-relaxed text-ink2">
+                  {extraLines.join(' · ')}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={onStartToday}
+                className="mt-6 inline-flex min-h-14 items-center gap-2 rounded-full bg-ink px-7 text-[15px] font-bold text-bg shadow-[var(--shadow-md)] transition hover:-translate-y-px hover:opacity-90"
+              >
+                <Play size={16} /> {brief.cta}
+              </button>
+              <p className="mt-4 text-xs font-semibold tracking-wide text-ink3" aria-label="Today's session shape">
+                {brief.shape.join(' · ')}
               </p>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              {/* Review and Learn sit behind the one button — quiet,
+                  secondary. Resume stays available but never competes
+                  with today's session for the primary slot. */}
+              <div className="mt-3 flex items-center justify-center gap-4 text-[13px]">
+                {lastActivity && onResume && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onResume(lastActivity)}
+                      className="font-semibold text-ink2 hover:text-ink transition"
+                    >
+                      Resume practice
+                    </button>
+                    <span aria-hidden="true" className="text-line">·</span>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={onStartToday}
-                  className="inline-flex items-center gap-2 bg-ink text-bg font-bold rounded-[14px] px-[26px] py-[13px] text-[15px] hover:opacity-85 hover:-translate-y-px transition"
+                  onClick={() => onNavigate('review')}
+                  className="font-semibold text-ink2 hover:text-ink transition"
                 >
-                  <Play size={16} /> {brief.cta}
+                  Review{dueCount > 0 ? ` · ${dueCount} due` : ''}
                 </button>
-                <div className="w-full flex flex-wrap items-center justify-center gap-1.5 -mt-1" aria-label="Today's session shape">
-                  {brief.shape.map((seg) => (
-                    <span key={seg} className="px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-semibold text-ink2">{seg}</span>
-                  ))}
-                </div>
-                <p className="w-full text-xs text-ink3">{brief.demonstrate}</p>
-                {/* Review and Learn sit behind the one button — quiet,
-                    secondary. Resume stays available but never competes
-                    with today's session for the primary slot. */}
-                <div className="w-full flex items-center justify-center gap-4 text-[13px]">
-                  {lastActivity && onResume && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onResume(lastActivity)}
-                        className="font-semibold text-ink2 hover:text-ink transition"
-                      >
-                        Resume practice
-                      </button>
-                      <span aria-hidden="true" className="text-line">·</span>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('review')}
-                    className="font-semibold text-ink2 hover:text-ink transition"
-                  >
-                    Review{dueCount > 0 ? ` · ${dueCount} due` : ''}
-                  </button>
-                  <span aria-hidden="true" className="text-line">·</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('learn')}
-                    className="font-semibold text-ink2 hover:text-ink transition"
-                  >
-                    Learn
-                  </button>
-                </div>
+                <span aria-hidden="true" className="text-line">·</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('learn')}
+                  className="font-semibold text-ink2 hover:text-ink transition"
+                >
+                  Learn
+                </button>
               </div>
             </>
           ) : (
@@ -166,7 +166,7 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
                 <button
                   type="button"
                   onClick={lastActivity ? () => onResume(lastActivity) : () => startConversation(5)}
-                  className="inline-flex items-center gap-2 bg-ink text-bg font-bold rounded-[14px] px-[26px] py-[13px] text-[15px] hover:opacity-85 hover:-translate-y-px transition"
+                  className="inline-flex items-center gap-2 bg-ink text-bg font-bold rounded-full min-h-14 px-7 text-[15px] shadow-[var(--shadow-md)] hover:opacity-90 hover:-translate-y-px transition"
                 >
                   {lastActivity ? <Play size={16} /> : <MessageCircle size={16} />}
                   {lastActivity ? 'Resume practice' : 'Start a 5-minute conversation'}
@@ -180,11 +180,6 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
                 </button>
               </div>
             </>
-          )}
-          {lastActivity ? (
-            <p className="mt-3 text-xs text-ink3">Or browse another scenario — your last session is still ready in Speak.</p>
-          ) : (
-            <p className="mt-3 text-xs text-ink3">No account · Works offline · Voice or text</p>
           )}
         </section>
 
@@ -201,11 +196,10 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
 
         {/* Review — prominent only when something is genuinely due. */}
         {dueCount > 0 && (
-          <section className="bg-reviewsoft border border-review/30 rounded-[20px] p-[22px] flex flex-col sm:flex-row sm:items-center gap-4" aria-label="Vocabulary review due">
+          <section className="bg-surface border border-line rounded-[20px] p-[22px] flex flex-col sm:flex-row sm:items-center gap-4" aria-label="Vocabulary review due">
             <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-review">Review</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink2">Review</p>
               <h3 className="mt-1 text-lg font-bold tracking-[-0.02em]">{dueCount} word{dueCount === 1 ? '' : 's'} due</h3>
-              <p className="mt-1 text-sm text-ink2 leading-relaxed">A short review now beats relearning later.</p>
             </div>
             <button type="button" onClick={() => onNavigate('cards')} className="inline-flex items-center justify-center gap-1.5 bg-ink text-bg font-bold rounded-[14px] px-4 py-3 text-sm hover:opacity-90 transition shrink-0">
               Review now <ArrowRight size={14} />
@@ -270,12 +264,6 @@ export default function HomeDashboard({ onStartLesson, onNavigate, onOpenFieldNo
               desc={hasCapabilityNow('grammar') ? '60 topics, reading and writing.' : 'Dictée, conversation and the AI tutor.'}
               onClick={() => onNavigate('learn')}
             />
-          </div>
-          <div className="mt-6 flex flex-wrap justify-center gap-2">
-            <span className={CHIP}>Installable PWA</span>
-            <span className={CHIP}>Works offline</span>
-            <span className={CHIP}>No account required</span>
-            <span className={CHIP}>Private by architecture</span>
           </div>
         </section>
       </div>

@@ -44,12 +44,14 @@ async function completeOnboardingAs(page, languageCardName) {
   await expect(step(/Which language/)).toBeVisible();
   await dialog.getByRole('button', { name: languageCardName }).click();
   await dialog.getByRole('button', { name: /Continue/ }).click();
-  await expect(step(/What's your level|What\u2019s your level/)).toBeVisible();
-  await expect(dialog.getByText(/take a placement test later/i)).toHaveCount(0);
-  await dialog.getByRole('button', { name: /Continue/ }).click();
-  await expect(step(/What do you want to practise/)).toBeVisible();
+  await expect(step(/What do you want .* for/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: /School & exams/i })).toHaveCount(0);
   await dialog.getByRole('button', { name: /Skip goal for now/i }).click();
+  await dialog.getByRole('button', { name: /Continue/ }).click();
+  await expect(step(/holding you back/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /Continue/ }).click();
+  await expect(step(/What's your level|What\u2019s your level/)).toBeVisible();
+  await expect(dialog.getByText(/take a placement test later/i)).toHaveCount(0);
   await dialog.getByRole('button', { name: /Continue/ }).click();
   // Walk past the skippable spoken diagnostic to reach the Beta note.
   await dialog.getByText(/Say a few sentences/, { exact: false }).first().waitFor();

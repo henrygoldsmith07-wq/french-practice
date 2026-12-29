@@ -49,26 +49,30 @@ async function completeOnboardingAs(page, languageCardName, expectedBetaName) {
   await dialog.getByRole('button', { name: languageCardName }).click();
   await dialog.getByRole('button', { name: /Continue/ }).click();
 
-  // Step 2 — level (B1 preselected): the placement promise must be gone.
-  await expect(step(/What's your level|What\u2019s your level/)).toBeVisible();
-  await expect(dialog.getByText(/take a placement test later/i)).toHaveCount(0);
-  await dialog.getByRole('button', { name: /Continue/ }).click();
-
-  // Step 3 — goal: French-authored goals (exam prep, culture) must not be
+  // Step 2 — goal: French-authored goals (exam prep, culture) must not be
   // offered to a Beta language.
-  await expect(step(/What do you want to practise/)).toBeVisible();
+  await expect(step(/What do you want .* for/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: /School & exams/i })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /Culture & fun/i })).toHaveCount(0);
   await dialog.getByRole('button', { name: /Skip goal for now/i }).click();
   await dialog.getByRole('button', { name: /Continue/ }).click();
 
-  // Step 4 — the spoken diagnostic (optional). Walk past it: it is skippable,
+  // Step 3 — what's holding you back: the answer routes to a feature preview.
+  await expect(step(/holding you back/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /Continue/ }).click();
+
+  // Step 4 — level (B1 preselected): the placement promise must be gone.
+  await expect(step(/What's your level|What\u2019s your level/)).toBeVisible();
+  await expect(dialog.getByText(/take a placement test later/i)).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Continue/ }).click();
+
+  // Step 5 — the spoken diagnostic (optional). Walk past it: it is skippable,
   // and clicking "Continue" advances without recording. Anchored on its heading
   // so a slower engine never races the transition.
   await expect(step(/Say a few sentences/)).toBeVisible();
   await dialog.getByRole('button', { name: /Continue/ }).click();
 
-  // Step 5 — the Beta note must tell the truth about what's ready.
+  // Step 6 — the Beta note must tell the truth about what's ready.
   const note = dialog.getByTestId('beta-note');
   await expect(note).toBeVisible();
   await expect(note).toContainText(`${expectedBetaName} · Beta`);
@@ -168,8 +172,11 @@ test.describe('German Beta journey', () => {
     const dialog = page.getByRole('dialog', { name: 'Getting started' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: /Continue/ }).click();
-    await dialog.getByRole('button', { name: /Continue/ }).click();
     await dialog.getByRole('button', { name: /Skip goal for now/i }).click();
+    await dialog.getByRole('button', { name: /Continue/ }).click();
+    await dialog.getByText(/holding you back/i, { exact: false }).first().waitFor();
+    await dialog.getByRole('button', { name: /Continue/ }).click();
+    await dialog.getByText(/your level/i, { exact: false }).first().waitFor();
     await dialog.getByRole('button', { name: /Continue/ }).click();
     // Walk past the skippable spoken diagnostic to reach the Beta note.
     await dialog.getByText(/Say a few sentences/, { exact: false }).first().waitFor();
