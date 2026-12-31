@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import { Book, Mic, Sparkles, Landmark, Compass, Search, ChevronRight, GraduationCap, Bookmark, Share } from './icons';
 import { contentLang } from '../lib/content/active.js';
 import { featureAvailableNow, betaAlternativeCopy, getLanguage } from '../lib/languages';
-import { CHIP } from '../components/classNames.js';
 
 const LazyGrammar = lazy(() => import('./Grammar'));
 const LazySkills = lazy(() => import('./Skills'));
@@ -195,51 +194,45 @@ export default function LearnHub({
     );
   }
 
+  const sections = SECTIONS();
+  const languageName = getLanguage(contentLang()).name;
   return (
     <div className="h-full overflow-y-auto nice-scroll">
       <div className="max-w-[1020px] mx-auto px-[22px] py-6 space-y-6">
         <div className="text-center">
-          <h2 className="text-[clamp(22px,4vw,30px)] font-bold tracking-[-0.02em]">Learn</h2>
-          <p className="text-ink2 mt-1.5 text-sm max-w-xl mx-auto">Grammar, skills and reference — one calm place. Pick what you need today; the rest waits.</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink3">Learn</p>
+          <h2 className="mt-2 flex items-baseline justify-center gap-2">
+            <span className="text-[clamp(44px,13vw,68px)] font-extrabold leading-none tracking-[-0.05em] text-speak tabular-nums">{sections.length}</span>
+            <span className="text-[clamp(18px,3.6vw,24px)] font-bold tracking-[-0.02em] text-ink">ways to learn {languageName}</span>
+          </h2>
         </div>
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          {SECTIONS().map((s) => (
-            <button
-              key={s.id}
-              onClick={() => onView(s.id)}
-              className="text-left bg-surface border border-line rounded-[20px] p-[22px] hover:border-ink3 transition flex flex-col gap-2"
-            >
-              <span className="w-8 h-8 grid place-items-center rounded-full bg-surface2 border border-line text-ink"><s.icon size={16} /></span>
-              <span className="text-[18px] font-bold tracking-[-0.02em] leading-tight">{s.title}</span>
-              <span className="text-sm text-ink2 leading-relaxed">{s.subtitle}</span>
-              <span className="text-xs font-semibold text-ink inline-flex items-center gap-1 mt-1">Open <ChevronRight size={12} /></span>
-            </button>
+        <div className="mx-auto max-w-xl overflow-hidden rounded-[22px] border border-line bg-surface shadow-[var(--shadow-sm)]">
+          {sections.map((s) => (
+            <SectionRow key={s.id} icon={s.icon} title={s.title} subtitle={s.subtitle} onClick={() => onView(s.id)} />
           ))}
-          
-          {/* Utility section cards */}
           {UTILITY_SECTIONS.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => u.action(onOpenOverlay)}
-              className="text-left bg-gradient-to-br from-surface to-surface2 border border-line rounded-[20px] p-[22px] hover:border-ink3 transition flex flex-col gap-2"
-            >
-              <span className="w-8 h-8 grid place-items-center rounded-full bg-accent text-onaccent"><u.icon size={16} /></span>
-              <span className="text-[18px] font-bold tracking-[-0.02em] leading-tight">{u.title}</span>
-              <span className="text-sm text-ink2 leading-relaxed">{u.subtitle}</span>
-              <span className="text-xs font-semibold text-ink inline-flex items-center gap-1 mt-1">Try <ChevronRight size={12} /></span>
-            </button>
+            <SectionRow key={u.id} icon={u.icon} title={u.title} subtitle={u.subtitle} onClick={() => u.action(onOpenOverlay)} />
           ))}
-        </div>
-        <div className="flex flex-wrap justify-center gap-2 pt-2">
-          {featureAvailableNow('grammar') && (
-            <span className={CHIP}>A1 → C1 grammar library</span>
-          )}
-          <span className={CHIP}>Your life → your curriculum</span>
-          <span className={CHIP}>4 skills · PWA offline</span>
-          <span className={CHIP}>Search with ⌘K</span>
         </div>
       </div>
     </div>
+  );
+}
+
+function SectionRow({ icon: Icon, title, subtitle, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left transition last:border-b-0 hover:bg-surface2 focus-visible:bg-surface2"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-speaksoft text-speak"><Icon size={17} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] font-semibold tracking-[-0.01em] text-ink">{title}</span>
+        <span className="block text-xs text-ink3">{subtitle}</span>
+      </span>
+      <ChevronRight size={16} className="shrink-0 text-ink3" />
+    </button>
   );
 }
 

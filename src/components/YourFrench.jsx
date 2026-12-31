@@ -13,7 +13,8 @@ import { ChevronRight } from './icons';
 //   4. What should I do next?    → one concrete action
 //
 // Detailed evidence and analytics stay one tap away (progressive disclosure);
-// this screen never leads with statistical terminology.
+// this screen never leads with statistical terminology. The anchor is the
+// working level as an oversized numeral (design bar: big numerals).
 
 const STATE_ORDER = [
   WEAKNESS_LIFECYCLE.RECURRED,
@@ -72,79 +73,89 @@ export default function YourFrench({ level, onOpenDetails }) {
   const bootstrapping = overview.bootstrapping;
   const workingLevel = overview.level || level || getSettings().level;
 
+  const strongCount = overview.canDo.length + evidence.strengths.length + evidence.fixed.length;
+  const improvingCount = overview.improving.length + evidence.improving.length;
+  const attentionCount = overview.weak.length + evidence.weak.length;
+
   return (
-    <section className="bg-surface border border-line rounded-[20px] p-[22px] space-y-5" aria-label="Your French">
-      <header>
+    <section className="mx-auto max-w-xl rounded-[22px] border border-line bg-surface p-5 shadow-[var(--shadow-sm)]" aria-label="Your French">
+      <header className="text-center">
         <h2 className="text-[22px] font-bold tracking-[-0.02em]">Your French</h2>
         {workingLevel && (
-          <p className="text-sm text-ink2 mt-0.5">Working level: <span className="font-semibold text-ink">{workingLevel}</span></p>
-        )}
-        {bootstrapping && (
-          <p className="text-xs text-ink2 mt-2 leading-relaxed">
-            Le Studio is learning what you already know. Your sessions will become more personalised over the next few practices.
-          </p>
+          <div className="mt-3 flex items-end justify-center gap-2">
+            <span className="text-[56px] font-extrabold leading-none tracking-[-0.04em] text-speak tabular-nums">{workingLevel}</span>
+            <span className="pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink3">working level</span>
+          </div>
         )}
       </header>
 
-      <div className="space-y-4">
-        {evidence.fixed.length > 0 && (
-          <Block
-            title="Fixed"
-            items={[]}
-            statements={evidence.fixed}
-          />
-        )}
-        <Block
-          title="Strong"
-          hint={bootstrapping ? 'Once you have practised a bit, what you can reliably do shows up here.' : null}
-          items={overview.canDo}
-          statements={evidence.strengths}
-          fallback="Nothing confirmed yet — keep practising and this fills in."
-        />
-        <Block
-          title="Improving"
-          items={overview.improving}
-          statements={evidence.improving}
-          fallback="No skills in motion right now — today's session will start some."
-        />
-        <div>
-          <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink2">Needs attention</h3>
-          {(overview.weak.length || evidence.weak.length) ? (
-            <ul className="mt-2 space-y-1.5">
-              {evidence.weak.map((line) => (
-                <li key={line} className="text-sm text-ink2 leading-snug flex items-start gap-2">
-                  <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-ink3 shrink-0" aria-hidden />
-                  <span>{line}</span>
-                </li>
-              ))}
-              {overview.weak.map((w) => (
-                <li key={w.label} className="text-sm text-ink2 leading-snug flex items-start gap-2">
-                  <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-ink3 shrink-0" aria-hidden />
-                  <span>
-                    <span className="font-semibold text-ink">{w.label}</span>
-                    {w.state === WEAKNESS_LIFECYCLE.RECURRED && (
-                      <span className="ml-1.5 text-[11px] text-ink3">— this came back after improving, so we're practising it again</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm text-ink2">Nothing outstanding. Anything that slips will show up here.</p>
-          )}
-        </div>
-        <div className="bg-surface2 rounded-xl px-3.5 py-3">
-          <h3 className="text-[10px] font-bold uppercase tracking-wider text-ink3">Next</h3>
-          <p className="text-sm font-semibold text-ink mt-0.5">
-            {overview.next ? overview.next : 'Open today’s session — it picks the next step for you.'}
-          </p>
-        </div>
+      <div className="mt-5 grid grid-cols-3 gap-2">
+        <Stat value={strongCount} label="strong" />
+        <Stat value={improvingCount} label="improving" />
+        <Stat value={attentionCount} label="to fix" />
       </div>
+
+      {bootstrapping ? (
+        <p className="mt-4 text-center text-xs leading-relaxed text-ink2">
+          Le Studio is learning what you already know — practise a little and this fills in.
+        </p>
+      ) : (
+        <div className="mt-5 space-y-4">
+          {evidence.fixed.length > 0 && (
+            <Block title="Fixed" items={[]} statements={evidence.fixed} />
+          )}
+          <Block
+            title="Strong"
+            items={overview.canDo}
+            statements={evidence.strengths}
+            fallback="Nothing confirmed yet — keep practising and this fills in."
+          />
+          <Block
+            title="Improving"
+            items={overview.improving}
+            statements={evidence.improving}
+            fallback="No skills in motion right now — today's session will start some."
+          />
+          <div>
+            <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink2">Needs attention</h3>
+            {(overview.weak.length || evidence.weak.length) ? (
+              <ul className="mt-2 space-y-1.5">
+                {evidence.weak.map((line) => (
+                  <li key={line} className="text-sm text-ink2 leading-snug flex items-start gap-2">
+                    <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-ink3 shrink-0" aria-hidden />
+                    <span>{line}</span>
+                  </li>
+                ))}
+                {overview.weak.map((w) => (
+                  <li key={w.label} className="text-sm text-ink2 leading-snug flex items-start gap-2">
+                    <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-ink3 shrink-0" aria-hidden />
+                    <span>
+                      <span className="font-semibold text-ink">{w.label}</span>
+                      {w.state === WEAKNESS_LIFECYCLE.RECURRED && (
+                        <span className="ml-1.5 text-[11px] text-ink3">— this came back after improving, so we're practising it again</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-ink2">Nothing outstanding. Anything that slips will show up here.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <p className="mt-5 border-t border-line pt-4 text-sm text-ink2">
+        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink3">Next</span>
+        <span className="mt-1 block font-semibold text-ink">
+          {overview.next ? overview.next : 'Open today’s session — it picks the next step for you.'}
+        </span>
+      </p>
 
       {onOpenDetails && (
         <button
           onClick={onOpenDetails}
-          className="text-xs font-semibold text-ink3 hover:text-ink inline-flex items-center gap-1"
+          className="mt-3 text-xs font-semibold text-ink3 hover:text-ink inline-flex items-center gap-1"
         >
           See detailed evidence <ChevronRight size={12} />
         </button>
@@ -153,11 +164,19 @@ export default function YourFrench({ level, onOpenDetails }) {
   );
 }
 
-function Block({ title, items, statements = [], fallback, hint }) {
+function Stat({ value, label }) {
+  return (
+    <div className="rounded-xl bg-surface2 px-2 py-3 text-center">
+      <span className="block text-[26px] font-extrabold leading-none tracking-[-0.03em] text-ink tabular-nums">{value}</span>
+      <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.12em] text-ink3">{label}</span>
+    </div>
+  );
+}
+
+function Block({ title, items, statements = [], fallback }) {
   return (
     <div>
       <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink2">{title}</h3>
-      {hint && !items.length && !statements.length && <p className="mt-2 text-sm text-ink2 leading-snug">{hint}</p>}
       {(items.length || statements.length) ? (
         <ul className="mt-2 space-y-1.5">
           {statements.map((line) => (
@@ -173,7 +192,7 @@ function Block({ title, items, statements = [], fallback, hint }) {
             </li>
           ))}
         </ul>
-      ) : (!hint && <p className="mt-2 text-sm text-ink2">{fallback}</p>)}
+      ) : <p className="mt-2 text-sm text-ink2">{fallback}</p>}
     </div>
   );
 }

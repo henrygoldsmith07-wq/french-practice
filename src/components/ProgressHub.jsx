@@ -3,7 +3,6 @@ import { getSettings } from '../lib/storage';
 import { BarChart, Map, Clock, Target, Layers, Share } from './icons';
 import { ChevronRight } from './icons';
 import { featureAvailableNow, hasCapabilityNow } from '../lib/languages';
-import { CHIP } from '../components/classNames.js';
 import EnhancedProgressInsights from './EnhancedProgressInsights';
 
 const LazyProfile = lazy(() => import('./Profile'));
@@ -150,14 +149,14 @@ export default function ProgressHub({
     <div className="h-full overflow-y-auto nice-scroll">
       <div className="max-w-[1020px] mx-auto px-[22px] py-6 space-y-6">
         <div className="text-center">
-          <h2 className="text-[clamp(22px,4vw,30px)] font-bold tracking-[-0.02em]">Progress</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink3">Progress</p>
           {/* Copy stays honest per language: no advertising a gated feature
               in the hub the learner is standing in. */}
-          <p className="text-ink2 mt-1.5 text-sm max-w-xl mx-auto">
+          <h2 className="mt-1 text-[clamp(20px,3.8vw,26px)] font-bold tracking-[-0.02em]">
             {hasCapabilityNow('learning-path')
-              ? 'What your French can do now, what is getting better, and what to practise next.'
-              : 'What your language can do now, what is getting better, and what to practise next.'}
-          </p>
+              ? 'What your French can do now'
+              : 'What your language can do now'}
+          </h2>
         </div>
         {/* The default answer to the four learner questions. Detailed
             evidence and analytics stay one tap away (progressive disclosure). */}
@@ -174,41 +173,27 @@ export default function ProgressHub({
         <Suspense fallback={null}>
           <LazyWeeklyReview />
         </Suspense>
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="mx-auto max-w-xl overflow-hidden rounded-[22px] border border-line bg-surface shadow-[var(--shadow-sm)]">
           {SECTIONS().map((s) => (
-            // data-testid is the stable automation hook: section titles are
-            // product copy and get renamed, the id never does.
-            <button
+            <SectionRow
               key={s.id}
+              testId={`progress-section-${s.id}`}
+              icon={s.icon}
+              title={s.title}
+              subtitle={s.subtitle}
               onClick={() => onView(s.id)}
-              data-testid={`progress-section-${s.id}`}
-              className="text-left bg-surface border border-line rounded-[20px] p-[22px] hover:border-ink3 transition flex flex-col gap-2"
-            >
-              <span className="w-8 h-8 grid place-items-center rounded-full bg-surface2 border border-line text-ink"><s.icon size={16} /></span>
-              <span className="text-[18px] font-bold tracking-[-0.02em] leading-tight">{s.title}</span>
-              <span className="text-sm text-ink2 leading-relaxed">{s.subtitle}</span>
-              <span className="text-xs font-semibold text-ink inline-flex items-center gap-1 mt-1">Open <ChevronRight size={12} /></span>
-            </button>
+            />
           ))}
-          
-          {/* Utility section cards */}
           {UTILITY_SECTIONS.map((u) => (
-            <button
+            <SectionRow
               key={u.id}
+              testId={`progress-utility-${u.id}`}
+              icon={u.icon}
+              title={u.title}
+              subtitle={u.subtitle}
               onClick={() => handleUtilitySection(u.id)}
-              data-testid={`progress-utility-${u.id}`}
-              className="text-left bg-gradient-to-br from-surface to-surface2 border border-line rounded-[20px] p-[22px] hover:border-ink3 transition flex flex-col gap-2"
-            >
-              <span className="w-8 h-8 grid place-items-center rounded-full bg-accent text-onaccent"><u.icon size={16} /></span>
-              <span className="text-[18px] font-bold tracking-[-0.02em] leading-tight">{u.title}</span>
-              <span className="text-sm text-ink2 leading-relaxed">{u.subtitle}</span>
-              <span className="text-xs font-semibold text-ink inline-flex items-center gap-1 mt-1">Try <ChevronRight size={12} /></span>
-            </button>
+            />
           ))}
-        </div>
-        <div className="flex flex-wrap justify-center gap-2 pt-2">
-          <span className={CHIP}>Private by architecture</span>
-          <span className={CHIP}>Works offline</span>
         </div>
         {/* Progressive disclosure: study enrolment, evidence experiments and
             diagnostics serve research operators, not the learner scoreboard.
@@ -226,6 +211,24 @@ export default function ProgressHub({
         )}
       </div>
     </div>
+  );
+}
+
+function SectionRow({ testId, icon: Icon, title, subtitle, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className="flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left transition last:border-b-0 hover:bg-surface2 focus-visible:bg-surface2"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-speaksoft text-speak"><Icon size={17} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] font-semibold tracking-[-0.01em] text-ink">{title}</span>
+        <span className="block text-xs text-ink3">{subtitle}</span>
+      </span>
+      <ChevronRight size={16} className="shrink-0 text-ink3" />
+    </button>
   );
 }
 
